@@ -1071,6 +1071,7 @@ MAX_SKILL_MAX_STEPS = 500
 # hub installs them first, so each must be listed in skills.json as well — checked over
 # the whole listing by --all and by the publish build, never by --standalone.
 MAX_REQUIRED_SKILLS = 5
+MAX_SKILL_TEMPLATES = 5
 
 SKILL_FRONTMATTER_KEYS = ("name", "description", "version", "metadata")
 SKILL_FRONTMATTER_LINE_RE = re.compile(r"^([A-Za-z0-9_-]+):(?:[ \t]+(.*?))?[ \t]*$")
@@ -1432,7 +1433,7 @@ def check_skill_metadata(metadata, issues: Issues, name: str | None = None) -> d
         return None
 
     for key in butler:
-        if key in ("moneyMoving", "keywords", "maxSteps", "requires", "venue"):
+        if key in ("moneyMoving", "keywords", "maxSteps", "requires", "venue", "templates"):
             continue
         if key in RETIRED_BUTLER_KEYS:
             issues.error(
@@ -1441,7 +1442,7 @@ def check_skill_metadata(metadata, issues: Issues, name: str | None = None) -> d
                 f"({RETIRED_BUTLER_KEYS[key]})",
             )
         else:
-            issues.error(f"metadata.butler.{key}", "unknown key — the block is moneyMoving, keywords, maxSteps, requires, venue")
+            issues.error(f"metadata.butler.{key}", "unknown key — the block is moneyMoving, keywords, maxSteps, requires, venue, templates")
 
     ok = True
     if "moneyMoving" not in butler:
@@ -1536,6 +1537,34 @@ def check_required_skills(skills, name: str | None, issues: Issues) -> None:
     if name is not None and name in skills:
         issues.error(field, f"names {name!r}, the skill itself — a skill never requires itself")
 
+
+
+def check_skill_templates(templates, skill_dir: Path, reserved: set[str], issues: Issues) -> None:
+    """`templates`: the duty templates the skill ships in its own repo, 1 to
+    MAX_SKILL_TEMPLATES ids, each a templates/<id>/ folder that passes the template
+    checks. A butler that installs the skill from its link installs these too, so
+    they are held to the same rules as a templates.json entry."""
+    field = "metadata.butler.templates"
+    if not isinstance(templates, list) or not templates or not all(isinstance(t, str) for t in templates):
+        issues.error(field, "must be a non-empty array of template ids")
+        return
+    if len(templates) > MAX_SKILL_TEMPLATES:
+        issues.error(field, f"lists {len(templates)} templates, must be <= {MAX_SKILL_TEMPLATES}")
+    if len(set(templates)) != len(templates):
+        issues.error(field, "lists a template twice")
+    for tid in dict.fromkeys(templates):
+        if not ID_RE.match(tid):
+            issues.error(field, f"{tid!r} is not a template id (^[a-z0-9][a-z0-9-]{{1,63}}$)")
+            continue
+        tdir = skill_dir / "templates" / tid
+        if not tdir.is_dir() or tdir.is_symlink():
+            issues.error(field, f"names {tid!r}, but templates/{tid}/ is not in the repo")
+            continue
+        _, result = validate_template(tdir, reserved, json_mode=True)
+        for err in result["errors"]:
+            issues.error(f"templates/{tid}", err)
+        for warning in result["warnings"]:
+            issues.warn(f"templates/{tid}", warning)
 
 def required_skills(butler) -> list[str]:
     """The well-formed names in a `metadata.butler` block's `requires.skills`, in order
@@ -2163,6 +2192,8 @@ def validate_skill(
         check_skill_venue(
             butler["venue"], butler["requires"]["bins"], issues, money_moving, published
         )
+    if butler and "templates" in butler:
+        check_skill_templates(butler["templates"], skill_dir, reserved, issues)
     named = set(SKILL_NAMED_PATH_RE.findall(text))
     for rel in published[1:]:
         if not rel.endswith(".md"):

@@ -1630,3 +1630,50 @@ def test_venue_reserved_flag_fails(tmp_path):
 def test_venue_server_owned_id_is_refused(tmp_path, vid):
     d = _venue_skill(tmp_path, {**_VENUE, "id": vid})
     assert any("bevo-server owns it" in e for e in _venue_errors(d))
+
+
+# --- templates a skill ships in its own repo ------------------------------------------------
+
+
+def _templates_skill(tmp_path, templates, copy=("valid",)):
+    butler = {
+        "moneyMoving": True,
+        "keywords": ["fixture"],
+        "requires": {"bins": ["acp", "bevo-read", "bevo-notify"]},
+        "templates": templates,
+    }
+    d = write_skill(tmp_path, "foo", fm={"metadata": json.dumps({"butler": butler}, separators=(",", ":"))})
+    for tid in copy:
+        dest = d / "templates" / tid
+        shutil.copytree(FIXTURES / "valid", dest)
+        recipe = json.loads((dest / "recipe.json").read_text())
+        recipe["id"] = tid
+        (dest / "recipe.json").write_text(json.dumps(recipe))
+    return d
+
+
+def test_skill_templates_listed_in_its_repo_pass(tmp_path):
+    ok, result = check_skill(_templates_skill(tmp_path, ["valid"]))
+    assert ok, result["errors"]
+
+
+@pytest.mark.parametrize("templates, needle", [
+    ([], "non-empty array"),
+    ("valid", "non-empty array"),
+    (["valid", "valid"], "twice"),
+    (["Bad_Id"], "not a template id"),
+    (["missing"], "templates/missing/ is not in the repo"),
+    ([f"t{i}x" for i in range(6)], "must be <= 5"),
+])
+def test_skill_templates_bad_declarations_error(tmp_path, templates, needle):
+    ok, result = check_skill(_templates_skill(tmp_path, templates))
+    assert not ok
+    assert any("metadata.butler.templates" in e and needle in e for e in result["errors"]), result["errors"]
+
+
+def test_skill_template_is_held_to_the_template_rules(tmp_path):
+    d = _templates_skill(tmp_path, ["valid"])
+    (d / "templates" / "valid" / "duty.py").unlink()
+    ok, result = check_skill(d)
+    assert not ok
+    assert any(e.startswith("templates/valid:") for e in result["errors"]), result["errors"]
