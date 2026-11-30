@@ -107,7 +107,7 @@ metadata: {"butler":{"moneyMoving":true,"keywords":["tip","send a tip"],"require
 | `name` | Mastra's rule: `^[a-z0-9]+(-[a-z0-9]+)*$` (lowercase, digits, single hyphens, none leading or trailing), at most 64 characters, and not something YAML reads as a number or date (`123`, `1e5`, `2026-09-21`). In registry mode it must equal the directory — the `skills.json` entry, and the directory the butler installs it in. Not in `schema/reserved-names.json` (which includes `acp-cli` and `duty-code`, the two skills compiled into the butler image). `bevo-` is **refused** — the container's bundled-command namespace |
 | `description` | at most 200 characters, one line. Either a JSON double-quoted string (`description: "Read it: all of it"`) or a plain value YAML reads back verbatim: no `: `, no ` #`, not ending in `:`, not starting with any of `` - ? : , [ ] { } # & * ! \| > ' " % @ ` ``, and not a number, boolean, null or date. The validator's error spells out the quoted form to paste |
 | `version` | semver `X.Y.Z`; bump it for every change — a published `name@version` never changes bytes |
-| `metadata` | ONE line of JSON: `{"butler": {"moneyMoving": <bool>, "keywords": [<non-empty strings>], "requires": {"bins": [<commands>]}}}` — all three fields required; the only optional ones are `maxSteps`, `requires.skills`, `venue` and `portfolio` (below); no other keys anywhere, no duplicated JSON key |
+| `metadata` | ONE line of JSON: `{"butler": {"moneyMoving": <bool>, "keywords": [<non-empty strings>], "requires": {"bins": [<commands>]}}}` — all three fields required; the only optional ones are `maxSteps`, `requires.skills`, `venue`, `portfolio` and `templates` (below); no other keys anywhere, no duplicated JSON key |
 
 The OpenClaw-era fields are refused by name, with where their content goes now:
 `metadata.openclaw`, `metadata.butler.tier` / `modes` / `params` / `web3` / `dutyTemplate`,
@@ -178,6 +178,22 @@ precheck may also report `held` rows, `"held":[{"key","title","valueUsd":num|nul
 **withdraw output:**
 
 `{"venue","mode":"all"|"cash","moved":[{key,title,valueUsd,txHash|null}],"pending":[{key,title,valueUsd,approvalId|null}],"kept":[{key,title,valueUsd,"reason":"position_kept"|"not_closable"|"close_failed"|"below_minimum"|"refused"|"unreadable"}]}`
+
+### Optional: `templates`
+
+A skill may ship the duty templates for its own standing jobs in its own repo, one folder per
+template at `templates/<id>/` (`recipe.json`, `duty.py`, `README.md`, held to
+`TEMPLATE_STANDARD.md`), and list them in the one-line `metadata` JSON:
+
+`"templates":["outcome-bet"]`
+
+| Field | Rule |
+| --- | --- |
+| `templates` | 1 to 5 distinct template ids, each a `templates/<id>/` folder in the repo whose `recipe.json` `id` equals the folder name; each folder passes every template check |
+
+A butler that installs the skill from its GitHub link installs the listed templates with it, from
+the same ref: whoever trusts the skill's repo trusts its templates. A hub template of the same
+name always wins.
 
 ### Optional: `portfolio`
 
