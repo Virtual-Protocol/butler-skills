@@ -390,12 +390,15 @@ def check_params_conditionals(params: dict, issues: Issues) -> None:
                         )
 
 
-def check_recipe_json(recipe: dict, expected_id: str | None, issues: Issues) -> None:
+def check_recipe_json(recipe: dict, expected_id: str | None, issues: Issues, skill_template: bool = False) -> None:
     """expected_id is the directory/registry name in registry mode, or None
-    in --standalone mode (the id only has to be a valid template id there)."""
-    for req in ("id", "version", "description", "params"):
+    in --standalone mode (the id only has to be a valid template id there).
+    skill_template: a template a skill ships, which takes the skill's version."""
+    for req in ("id", "description", "params") if skill_template else ("id", "version", "description", "params"):
         if req not in recipe:
             issues.error(req, "required field missing")
+    if skill_template and "version" in recipe:
+        issues.error("version", "a skill's template takes the skill's SKILL.md version; drop `version`")
 
     rid = recipe.get("id")
     if rid is not None:
@@ -1560,7 +1563,7 @@ def check_skill_templates(templates, skill_dir: Path, reserved: set[str], issues
         if not tdir.is_dir() or tdir.is_symlink():
             issues.error(field, f"names {tid!r}, but templates/{tid}/ is not in the repo")
             continue
-        _, result = validate_template(tdir, reserved, json_mode=True)
+        _, result = validate_template(tdir, reserved, json_mode=True, skill_template=True)
         for err in result["errors"]:
             issues.error(f"templates/{tid}", err)
         for warning in result["warnings"]:
@@ -2257,7 +2260,7 @@ def prompt_cost(name: str, description: str, path: str) -> int:
 
 
 def validate_template(
-    template_dir: Path, reserved: set[str], json_mode: bool, standalone: bool = False
+    template_dir: Path, reserved: set[str], json_mode: bool, standalone: bool = False, skill_template: bool = False
 ) -> tuple[bool, dict]:
     issues = Issues()
     recipe_path = template_dir / "recipe.json"
@@ -2278,7 +2281,7 @@ def validate_template(
 
     expected_id = None if standalone else template_dir.name
     check_layout(template_dir, issues)
-    check_recipe_json(recipe, expected_id, issues)
+    check_recipe_json(recipe, expected_id, issues, skill_template)
 
     rid = recipe.get("id") if isinstance(recipe.get("id"), str) else None
     template_name = rid or template_dir.name

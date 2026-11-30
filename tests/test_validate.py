@@ -1648,6 +1648,7 @@ def _templates_skill(tmp_path, templates, copy=("valid",)):
         shutil.copytree(FIXTURES / "valid", dest)
         recipe = json.loads((dest / "recipe.json").read_text())
         recipe["id"] = tid
+        recipe.pop("version", None)
         (dest / "recipe.json").write_text(json.dumps(recipe))
     return d
 
@@ -1677,3 +1678,14 @@ def test_skill_template_is_held_to_the_template_rules(tmp_path):
     ok, result = check_skill(d)
     assert not ok
     assert any(e.startswith("templates/valid:") for e in result["errors"]), result["errors"]
+
+
+def test_skill_template_takes_the_skill_version(tmp_path):
+    d = _templates_skill(tmp_path, ["valid"])
+    recipe_path = d / "templates" / "valid" / "recipe.json"
+    recipe = json.loads(recipe_path.read_text())
+    recipe["version"] = 3
+    recipe_path.write_text(json.dumps(recipe))
+    ok, result = check_skill(d)
+    assert not ok
+    assert any("templates/valid:" in e and "drop `version`" in e for e in result["errors"]), result["errors"]

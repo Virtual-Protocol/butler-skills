@@ -162,11 +162,12 @@ template at `templates/<id>/` (`recipe.json`, `duty.py`, `README.md`, held to
 
 | Field | Rule |
 | --- | --- |
-| `templates` | 1 to 5 distinct template ids, each a `templates/<id>/` folder in the repo whose `recipe.json` `id` equals the folder name; each folder passes every template check |
+| `templates` | 1 to 5 distinct template ids, each a `templates/<id>/` folder in the repo whose `recipe.json` `id` equals the folder name and carries no `version`; each folder passes every other template check |
 
 A butler that installs the skill from its GitHub link installs the listed templates with it, from
-the same ref: whoever trusts the skill's repo trusts its templates. A hub template of the same
-name always wins.
+the same ref: whoever trusts the skill's repo trusts its templates. A template takes the skill's
+`version`: its ref is `<id>@<version>` (`outcome-bet@2.4.0`), so the skill's tag is the one
+version to bump. A skill's template answers before a hub template of the same name.
 
 ## Body
 
