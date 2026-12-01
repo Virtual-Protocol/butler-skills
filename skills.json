@@ -24,7 +24,7 @@
     {
       "name": "outcome-xyz",
       "repo": "https://github.com/Virtual-Protocol/butler-skill-outcome-xyz",
-      "ref": "v2.3.2"
+      "ref": "v2.4.0"
     },
     {
       "name": "papertrade-xyz",
