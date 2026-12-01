@@ -17,7 +17,7 @@
         "required": ["name", "version", "description", "keywords", "triggers", "keys", "files"],
         "properties": {
           "name": { "type": "string", "pattern": "^[a-z0-9][a-z0-9-]{1,63}$" },
-          "version": { "type": "integer", "minimum": 1 },
+          "version": { "oneOf": [{ "type": "integer", "minimum": 1 }, { "$ref": "#/definitions/semver" }] },
           "description": { "type": "string", "maxLength": 200 },
           "descriptionI18n": { "$ref": "#/definitions/descriptionI18n" },
           "keywords": { "type": "array", "items": { "type": "string" } },
@@ -66,7 +66,7 @@
         "required": ["ref", "supersededBy"],
         "properties": {
           "ref": { "type": "string", "pattern": "^[a-z0-9][a-z0-9-]{1,63}@\\d+$" },
-          "supersededBy": { "type": "string", "pattern": "^[a-z0-9][a-z0-9-]{1,63}@\\d+$" },
+          "supersededBy": { "type": "string", "pattern": "^[a-z0-9][a-z0-9-]{1,63}@(\\d+|\\d+\\.\\d+\\.\\d+)$" },
           "force": {
             "description": "Set from templates.json `forceUpdate`: the butler moves a duty on `ref` onto `supersededBy` by itself, titled `title`.",
             "type": "object",

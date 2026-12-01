@@ -196,6 +196,13 @@ the same ref: whoever trusts the skill's repo trusts its templates. A template t
 `version`: its ref is `<id>@<version>` (`outcome-bet@2.4.0`), so the skill's tag is the one
 version to bump. A skill's template answers before a hub template of the same name.
 
+The index build publishes every template a listed skill ships, from the skill's ref and at the
+skill's version, as an ordinary `templates[]` row with `source.path` `templates/<id>`. A
+`templates.json` entry of the same name is skipped (by the build and by `validate.py --all`), so
+the skill's copy wins for every butler, whether it installed the skill from the hub or by link. A
+`templates.json` entry no skill ships is published as before. To move an old template's duties
+over, list its old refs in the skill template's `supersedes` (`["dca@16"]` → `dca@1.2.0`).
+
 ### Optional: `portfolio`
 
 A skill for a venue where the owner holds positions (Outcome, Polymarket, Derive, …) declares a read-only script the Butler runs to sync what the owner holds there. It is a **separate** key from `venue` — a different script with a different contract — and it does **not** require `moneyMoving`. It sits in the one-line `metadata` JSON:

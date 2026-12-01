@@ -1790,6 +1790,29 @@ def read_portfolio_site(skill_dir: Path) -> str | None:
     return site if isinstance(site, str) else None
 
 
+def read_skill_templates(skill_dir: Path) -> list[str]:
+    skill_md = skill_dir / "SKILL.md"
+    if not skill_md.is_file():
+        return []
+    fm = parse_skill_md(skill_md.read_text(encoding="utf-8", errors="replace"), Issues())
+    metadata = fm.get("metadata") if fm else None
+    butler = metadata.get("butler") if isinstance(metadata, dict) else None
+    templates = butler.get("templates") if isinstance(butler, dict) else None
+    out: list[str] = []
+    for tid in templates if isinstance(templates, list) else []:
+        if isinstance(tid, str) and ID_RE.match(tid) and tid not in out:
+            out.append(tid)
+    return out
+
+
+def skill_template_owners(skill_dirs: list[Path]) -> dict[str, str]:
+    owners: dict[str, str] = {}
+    for d in skill_dirs:
+        for tid in read_skill_templates(d):
+            owners.setdefault(tid, d.name)
+    return owners
+
+
 def _is_num(v) -> bool:
     return isinstance(v, (int, float)) and not isinstance(v, bool) and math.isfinite(v)
 
@@ -3012,8 +3035,15 @@ def main() -> int:
             work_dir = Path(stack.enter_context(tempfile.TemporaryDirectory(prefix="butler-skills-validate-")))
             (work_dir / "templates").mkdir()
             (work_dir / "skills").mkdir()
-            targets.extend((d, "template") for d in clone_registry_templates(work_dir / "templates"))
+            template_dirs = clone_registry_templates(work_dir / "templates")
             skill_dirs = clone_registry_skills(work_dir / "skills")
+            owners = skill_template_owners(skill_dirs)
+            for d in template_dirs:
+                if d.name in owners:
+                    if not args.json:
+                        print(f"SKIP  {d.name}: the skill {owners[d.name]} ships its own copy, which the index publishes")
+                    continue
+                targets.append((d, "template"))
             targets.extend((d, "skill") for d in skill_dirs)
             dependency_errors = check_listed_skill_dependencies(skill_dirs)
             for name, msgs in portfolio_site_errors({d.name: read_portfolio_site(d) for d in skill_dirs}).items():

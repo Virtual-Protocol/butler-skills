@@ -575,3 +575,38 @@ def test_a_skill_row_carries_its_portfolio_declaration_and_others_are_unchanged(
     skill_schema = json.loads((REPO_ROOT / "schema" / "index.schema.json").read_text())["definitions"]["skill"]
     for row in rows.values():
         assert set(skill_schema["required"]) <= set(row) <= set(skill_schema["properties"])
+
+
+
+def _skill_with_template(root: Path, supersedes: list[str]) -> str:
+    shutil.copytree(SKILL_FIXTURES / "valid", root)
+    md = root / "SKILL.md"
+    md.write_text(md.read_text().replace('"moneyMoving":true,', '"moneyMoving":true,"templates":["dca"],', 1))
+    tdir = root / "templates" / "dca"
+    shutil.copytree(REPO_ROOT / "tests" / "fixtures" / "templates" / "valid", tdir)
+    recipe = json.loads((tdir / "recipe.json").read_text())
+    recipe["id"] = "dca"
+    recipe.pop("version", None)
+    recipe["supersedes"] = supersedes
+    (tdir / "recipe.json").write_text(json.dumps(recipe))
+    git("init", "-q", "-b", "main", cwd=root)
+    git("add", "-A", cwd=root)
+    git("commit", "-q", "-m", "init", cwd=root)
+    return root.as_uri()
+
+
+def test_a_skill_template_replaces_the_templates_json_entry_of_the_same_name(tmp_path, monkeypatch):
+    src = tmp_path / "skill-src"
+    index = _build(tmp_path, monkeypatch, skills=[{"name": "valid", "repo": _skill_with_template(src, ["dca@2"]), "ref": "main"}])
+    [row] = index["templates"]
+    assert row["name"] == "dca" and row["version"] == "1.0.0"
+    assert row["source"]["path"] == "templates/dca" and row["source"]["commit"] == head(src)
+    assert index["aliases"] == [{"ref": "dca@2", "supersededBy": "dca@1.0.0"}]
+    dist = tmp_path / "repo" / "dist" / "templates" / "dca"
+    assert (dist / "1.0.0" / "duty.py").read_bytes() == (src / "templates" / "dca" / "duty.py").read_bytes()
+    assert not (dist / "2").exists()
+
+
+def test_a_templates_json_entry_no_skill_ships_is_still_published(tmp_path, monkeypatch):
+    index = _build(tmp_path, monkeypatch, skills=[{"name": "valid", "repo": _skill_repo(tmp_path / "skill-src"), "ref": "main"}])
+    assert [(r["name"], r["version"]) for r in index["templates"]] == [("dca", 2)]

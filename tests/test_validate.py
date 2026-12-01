@@ -2093,6 +2093,13 @@ def test_skill_templates_listed_in_its_repo_pass(tmp_path):
     assert ok, result["errors"]
 
 
+def test_skill_template_owners_names_the_skill_that_ships_each_template(tmp_path):
+    d = _templates_skill(tmp_path, ["valid"])
+    assert validate.read_skill_templates(d) == ["valid"]
+    assert validate.skill_template_owners([d]) == {"valid": d.name}
+    assert validate.skill_template_owners([SKILL_FIXTURES / "valid"]) == {}
+
+
 @pytest.mark.parametrize("templates, needle", [
     ([], "non-empty array"),
     ("valid", "non-empty array"),
