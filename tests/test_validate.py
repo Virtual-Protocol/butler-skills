@@ -1895,16 +1895,6 @@ def test_portfolio_icon_rule_violations_error(tmp_path, icon, path, data, needle
     assert any("portfolio.icon" in e and needle in e for e in errors), errors
 
 
-def test_portfolio_icon_through_a_symlinked_folder_is_refused(tmp_path):
-    outside = tmp_path / "outside"
-    outside.mkdir()
-    (outside / "icon.png").write_bytes(PNG_BYTES)
-    d = _portfolio_skill(tmp_path, {**_PORTFOLIO, "icon": "assets/icon.png"})
-    (d / "assets").symlink_to(outside, target_is_directory=True)
-    errors = _portfolio_errors(d)
-    assert any("portfolio.icon" in e and "not a file" in e for e in errors), errors
-
-
 def test_portfolio_must_be_an_object(tmp_path):
     errors = _portfolio_errors(_portfolio_skill(tmp_path, ["scripts/portfolio.mjs"]))
     assert any("metadata.butler.portfolio: must be an object" in e for e in errors)

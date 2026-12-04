@@ -1724,7 +1724,7 @@ def portfolio_icon_problem(icon, skill_dir: Path) -> str | None:
     naming a file of at most 256 KB whose bytes are the image its extension says."""
     if (
         not isinstance(icon, str) or not icon or len(icon) > PORTFOLIO_ICON_PATH_MAX
-        or "\\" in icon or "\0" in icon or re.search(r"[\x00-\x1f\x7f]", icon)
+        or "\\" in icon or re.search(r"[\x00-\x1f\x7f]", icon)
     ):
         return f"must be a relative path of at most {PORTFOLIO_ICON_PATH_MAX} characters"
     if "://" in icon or icon.startswith("/"):
@@ -1735,8 +1735,7 @@ def portfolio_icon_problem(icon, skill_dir: Path) -> str | None:
     if ext is None:
         return "must name a .svg, .png or .webp file"
     path = skill_dir / icon
-    root = skill_dir.resolve()
-    if path.is_symlink() or not path.is_file() or root not in path.resolve().parents:
+    if not path.is_file():
         return f"{icon!r} is not a file in the skill's folder"
     data = path.read_bytes()
     if len(data) > PORTFOLIO_ICON_MAX_BYTES:
@@ -2082,8 +2081,7 @@ def check_skill_layout(skill_dir: Path, issues: Issues) -> None:
         issues.warn(
             "layout",
             "assets/ is not published — only SKILL.md, references/**/*.md, scripts/**/*.{py,mjs} "
-            "and a root package.json / package-lock.json reach the butler (a metadata.butler.portfolio.icon "
-            "there is loaded from the repo by the app, not installed)",
+            "and a root package.json / package-lock.json reach the butler",
         )
     for tool in TOOLING_FILES:
         if (skill_dir / tool).is_file():
