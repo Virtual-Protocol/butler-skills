@@ -237,9 +237,11 @@ Never repeat the title (its token, city or schedule) — it sits right above the
 ## Notes
 
 What the duty tells its owner works the same way. `duty.py` names the note and passes its
-values; `recipe.json` `notes` words it. The container puts that wording in the owner's
-language (English, Korean, Chinese) once, and never touches the code. A sentence written out
-in the code is sent as written, in English, for every owner.
+values; `recipe.json` `notes` words it. Write `status` and `notes` in English. When the
+owner chats in another language, the Butler writes the same keys in that language when it
+files the duty, keeping every `{placeholder}`, `" · "` part and `$` as they are, and never
+touches the code. A sentence written out in the code is sent as written, in English, for
+every owner.
 
 ```python
 bevo.notify("placed", token=LABEL, quiet=True)
