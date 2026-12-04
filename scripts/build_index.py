@@ -288,11 +288,11 @@ def tombstone_entries(yanked: set[str], entries: list[dict]) -> list[dict]:
     return tombstones
 
 
-def collect_template(template_dir: Path, entry: dict) -> dict:
+def collect_template(template_dir: Path, entry: dict, version=None) -> dict:
     """One index entry, read out of the checkout cloned for `entry`."""
     recipe = json.loads((template_dir / "recipe.json").read_text())
     name = recipe["id"]
-    version = recipe["version"]
+    version = recipe["version"] if version is None else version
     files = []
     for fname in PUBLISHED_FILES:
         f = template_dir / fname
@@ -332,10 +332,12 @@ def build_aliases(templates: list[dict]) -> list[dict]:
     {ref, supersededBy} rows. A duty whose env.RECIPE names an older ref can
     still resolve through this list."""
     aliases: list[dict] = []
-    for entry, template_dir in templates:
+    for item in templates:
+        entry, template_dir = item[0], item[1]
         recipe = json.loads((template_dir / "recipe.json").read_text())
         supersedes = recipe.get("supersedes") or []
-        current_ref = f"{recipe['id']}@{recipe['version']}"
+        version = item[2] if len(item) > 2 else recipe["version"]
+        current_ref = f"{recipe['id']}@{version}"
         force = force_update_of(entry, recipe)
         for old_ref in supersedes:
             alias = {"ref": old_ref, "supersededBy": current_ref}
@@ -346,7 +348,7 @@ def build_aliases(templates: list[dict]) -> list[dict]:
     return aliases
 
 
-def write_dist_files(template_dir: Path, name: str, version: int, dist_root: Path, dry_run: bool) -> None:
+def write_dist_files(template_dir: Path, name: str, version, dist_root: Path, dry_run: bool) -> None:
     version_dir = dist_root / "templates" / name / str(version)
     src_files = [template_dir / f for f in PUBLISHED_FILES]
     if version_dir.exists():
@@ -409,8 +411,8 @@ def validate_skills(cloned: list[tuple[dict, Path]]) -> None:
 
 def collect_skill(skill_dir: Path, entry: dict) -> dict:
     """One `skills[]` row, read out of a checkout that already validated. `maxSteps`
-    is on the row only when the skill sets one; `requires.skills` is always there,
-    [] when the skill builds on no other."""
+    is on the row only when the skill sets one, as is `portfolio`; `requires.skills` is
+    always there, [] when the skill builds on no other."""
     v = validator()
     issues = v.Issues()
     fm = v.parse_skill_md((skill_dir / "SKILL.md").read_text(encoding="utf-8"), issues)
@@ -434,9 +436,30 @@ def collect_skill(skill_dir: Path, entry: dict) -> dict:
         "bins": list(butler["requires"]["bins"]),
         "skills": list(butler["requires"].get("skills", [])),
     }
+    if butler.get("portfolio") is not None:
+        portfolio = butler["portfolio"]
+        row["portfolio"] = {
+            "script": portfolio["script"],
+            "site": portfolio["site"],
+            "name": portfolio["name"],
+            "chains": list(portfolio["chains"]),
+        }
     row["source"] = source_block(skill_dir, entry)
     row["files"] = files
     return row
+
+
+def skill_templates(skill_rows: list[tuple[dict, Path]], skill_registry: list[dict]) -> dict[str, tuple[dict, Path, str]]:
+    entries = {e["name"]: e for e in skill_registry}
+    out: dict[str, tuple[dict, Path, str]] = {}
+    for row, d in skill_rows:
+        entry = entries[row["name"]]
+        for tid in validator().read_skill_templates(d):
+            if tid in out:
+                continue
+            path = f"{entry['path'].rstrip('/')}/templates/{tid}" if entry.get("path") else f"templates/{tid}"
+            out[tid] = ({**entry, "name": tid, "path": path}, d / "templates" / tid, row["version"])
+    return out
 
 
 def check_skill_dependencies(rows: list[dict], listed: set[str]) -> None:
@@ -642,20 +665,6 @@ def main() -> int:
 
     # The clones live only for this build: the registry stores links, not files.
     with tempfile.TemporaryDirectory(prefix="butler-skills-build-") as tmp:
-        cloned = fetch_templates(Path(tmp), registry)
-
-        entries = []
-        for entry, d in cloned:
-            collected = collect_template(d, entry)
-            ref = f"{collected['name']}@{collected['version']}"
-            if ref in seen_refs:
-                raise SystemExit(f"two templates resolve to the same {ref} — {entry['repo']} and {seen_refs[ref]['repo']}")
-            seen_refs[ref] = entry
-            entries.append(with_description_i18n(collected, translations))
-
-        tombstones = tombstone_entries(template_yanked, entries)
-        aliases = build_aliases(cloned)
-
         # Skills clone under a directory no template name can take (names never
         # start with a dot), validate as a set, and only then are read.
         cloned_skills = fetch_skills(Path(tmp) / ".skills", skill_registry)
@@ -677,6 +686,26 @@ def main() -> int:
         if skill_rows:
             check_skill_immutability([row for row, _ in skill_rows], fetch_live_index(live_index_url(args.live_index)))
 
+        shipped = skill_templates(skill_rows, skill_registry)
+        for entry in registry:
+            if entry["name"] in shipped:
+                print(f"SKIP  {entry['name']}: {_short_repo(shipped[entry['name']][0]['repo'])} ships it as a skill template, published instead")
+        cloned = fetch_templates(Path(tmp), [e for e in registry if e["name"] not in shipped])
+        sources = [(entry, d, None) for entry, d in cloned] + list(shipped.values())
+
+        entries = []
+        for entry, d, version in sources:
+            collected = collect_template(d, entry, version)
+            ref = f"{collected['name']}@{collected['version']}"
+            if ref in seen_refs:
+                raise SystemExit(f"two templates resolve to the same {ref} — {entry['repo']} and {seen_refs[ref]['repo']}")
+            seen_refs[ref] = entry
+            entries.append(with_description_i18n(collected, translations))
+        entries.sort(key=lambda r: r["name"])
+
+        tombstones = tombstone_entries(template_yanked, entries)
+        aliases = build_aliases([(e, d, v) if v is not None else (e, d) for e, d, v in sources])
+
         index = {
             "schemaVersion": SCHEMA_VERSION,
             "generatedAt": datetime.now(timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ"),
@@ -686,9 +715,9 @@ def main() -> int:
         }
 
         dist_root = REPO_ROOT / "dist"
-        for entry, d in cloned:
+        for entry, d, version in sources:
             recipe = json.loads((d / "recipe.json").read_text())
-            write_dist_files(d, recipe["id"], recipe["version"], dist_root, args.dry_run)
+            write_dist_files(d, recipe["id"], recipe["version"] if version is None else version, dist_root, args.dry_run)
         for row, d in skill_rows:
             write_skill_dist_files(d, row, dist_root, args.dry_run)
 

@@ -17,7 +17,7 @@
         "required": ["name", "version", "description", "keywords", "triggers", "keys", "files"],
         "properties": {
           "name": { "type": "string", "pattern": "^[a-z0-9][a-z0-9-]{1,63}$" },
-          "version": { "type": "integer", "minimum": 1 },
+          "version": { "oneOf": [{ "type": "integer", "minimum": 1 }, { "$ref": "#/definitions/semver" }] },
           "description": { "type": "string", "maxLength": 200 },
           "descriptionI18n": { "$ref": "#/definitions/descriptionI18n" },
           "keywords": { "type": "array", "items": { "type": "string" } },
@@ -66,7 +66,7 @@
         "required": ["ref", "supersededBy"],
         "properties": {
           "ref": { "type": "string", "pattern": "^[a-z0-9][a-z0-9-]{1,63}@\\d+$" },
-          "supersededBy": { "type": "string", "pattern": "^[a-z0-9][a-z0-9-]{1,63}@\\d+$" },
+          "supersededBy": { "type": "string", "pattern": "^[a-z0-9][a-z0-9-]{1,63}@(\\d+|\\d+\\.\\d+\\.\\d+)$" },
           "force": {
             "description": "Set from templates.json `forceUpdate`: the butler moves a duty on `ref` onto `supersededBy` by itself, titled `title`.",
             "type": "object",
@@ -117,6 +117,23 @@
           "type": "integer",
           "minimum": 20,
           "maximum": 500
+        },
+        "portfolio": {
+          "description": "Present only when the skill declares a read-only portfolio script: the container runs it to sync what the owner holds on the venue.",
+          "type": "object",
+          "additionalProperties": false,
+          "required": ["script", "site", "name", "chains"],
+          "properties": {
+            "script": { "type": "string", "pattern": "^scripts/.+\\.(mjs|py)$" },
+            "site": { "type": "string", "pattern": "^https://" },
+            "name": { "type": "string", "minLength": 1, "maxLength": 40 },
+            "chains": {
+              "type": "array",
+              "minItems": 1,
+              "uniqueItems": true,
+              "items": { "enum": ["evm", "solana"] }
+            }
+          }
         },
         "requires": {
           "type": "object",
