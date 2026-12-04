@@ -1858,6 +1858,53 @@ def test_portfolio_missing_key_errors(tmp_path, key):
     assert any(f"portfolio.{key}" in e and "required" in e for e in errors), errors
 
 
+PNG_BYTES = b"\x89PNG\r\n\x1a\n" + b"\x00" * 64
+SVG_BYTES = b'<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64"><rect width="64" height="64"/></svg>'
+
+
+def _with_icon(tmp_path, icon, path=None, data=PNG_BYTES):
+    d = _portfolio_skill(tmp_path, {**_PORTFOLIO, "icon": icon})
+    if path:
+        (d / path).parent.mkdir(parents=True, exist_ok=True)
+        (d / path).write_bytes(data)
+    return d
+
+
+@pytest.mark.parametrize("icon,data", [("assets/icon.png", PNG_BYTES), ("assets/logo.svg", SVG_BYTES),
+                                       ("icon.webp", b"RIFF\x10\x00\x00\x00WEBPVP8 ")])
+def test_portfolio_icon_passes(tmp_path, icon, data):
+    assert _portfolio_errors(_with_icon(tmp_path, icon, icon, data)) == []
+
+
+@pytest.mark.parametrize("icon,path,data,needle", [
+    ("https://example.com/icon.png", None, PNG_BYTES, "never a URL"),
+    ("/assets/icon.png", None, PNG_BYTES, "never a URL"),
+    ("../icon.png", None, PNG_BYTES, "dot or node_modules"),
+    ("assets/.icon.png", "assets/.icon.png", PNG_BYTES, "dot or node_modules"),
+    ("node_modules/x/icon.png", None, PNG_BYTES, "dot or node_modules"),
+    ("assets/icon.gif", "assets/icon.gif", PNG_BYTES, ".svg, .png or .webp"),
+    ("assets/icon.png", None, PNG_BYTES, "not a file"),
+    ("assets/icon.png", "assets/icon.png", b"GIF89a" + b"\x00" * 64, "not a PNG image"),
+    ("assets/icon.svg", "assets/icon.svg", PNG_BYTES, "not a SVG image"),
+    ("assets/icon.png", "assets/icon.png", PNG_BYTES + b"\x00" * (256 * 1024), "at most 262144"),
+    ("x" * 197 + ".png", None, PNG_BYTES, "at most 200 characters"),
+    (7, None, PNG_BYTES, "relative path"),
+])
+def test_portfolio_icon_rule_violations_error(tmp_path, icon, path, data, needle):
+    errors = _portfolio_errors(_with_icon(tmp_path, icon, path, data))
+    assert any("portfolio.icon" in e and needle in e for e in errors), errors
+
+
+def test_portfolio_icon_through_a_symlinked_folder_is_refused(tmp_path):
+    outside = tmp_path / "outside"
+    outside.mkdir()
+    (outside / "icon.png").write_bytes(PNG_BYTES)
+    d = _portfolio_skill(tmp_path, {**_PORTFOLIO, "icon": "assets/icon.png"})
+    (d / "assets").symlink_to(outside, target_is_directory=True)
+    errors = _portfolio_errors(d)
+    assert any("portfolio.icon" in e and "not a file" in e for e in errors), errors
+
+
 def test_portfolio_must_be_an_object(tmp_path):
     errors = _portfolio_errors(_portfolio_skill(tmp_path, ["scripts/portfolio.mjs"]))
     assert any("metadata.butler.portfolio: must be an object" in e for e in errors)

@@ -132,6 +132,12 @@
               "minItems": 1,
               "uniqueItems": true,
               "items": { "enum": ["evm", "solana"] }
+            },
+            "icon": {
+              "description": "The venue's logo: a relative .svg, .png or .webp path in the skill's repo. The Butler resolves it to a raw-host URL at this row's source commit, and the app loads it from there.",
+              "type": "string",
+              "maxLength": 200,
+              "pattern": "^(?!/)(?!.*(^|/)\\.)(?!.*(^|/)node_modules(/|$))(?!.*//)[^\\\\:]+\\.(svg|png|webp|SVG|PNG|WEBP)$"
             }
           }
         },

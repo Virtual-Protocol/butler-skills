@@ -544,11 +544,15 @@ def test_malformed_translations_fail_the_build(tmp_path, monkeypatch):
 
 
 
-def _portfolio_skill_repo(root: Path) -> str:
+def _portfolio_skill_repo(root: Path, icon: str | None = None) -> str:
     shutil.copytree(SKILL_FIXTURES / "valid", root)
     md = root / "SKILL.md"
     bins = '"requires":{"bins":["acp","bevo-read","bevo-notify"]'
     portfolio = {"script": "scripts/portfolio.mjs", "site": "https://outcome.xyz", "name": "Outcome", "chains": ["evm"]}
+    if icon:
+        portfolio["icon"] = icon
+        (root / icon).parent.mkdir(parents=True, exist_ok=True)
+        (root / icon).write_bytes(b"\x89PNG\r\n\x1a\n" + b"\x00" * 64)
     text = md.read_text().replace(bins, bins + '},"portfolio":' + json.dumps(portfolio, separators=(",", ":")), 1)
     text = text.replace('"portfolio":' + json.dumps(portfolio, separators=(",", ":")) + "}", '"portfolio":' + json.dumps(portfolio, separators=(",", ":")), 1)
     md.write_text(text + "\n### Portfolio\n\nRun `scripts/portfolio.mjs --wallet <addr>`.\n")
@@ -575,6 +579,19 @@ def test_a_skill_row_carries_its_portfolio_declaration_and_others_are_unchanged(
     skill_schema = json.loads((REPO_ROOT / "schema" / "index.schema.json").read_text())["definitions"]["skill"]
     for row in rows.values():
         assert set(skill_schema["required"]) <= set(row) <= set(skill_schema["properties"])
+
+
+def test_a_skill_row_carries_its_portfolio_icon(tmp_path, monkeypatch):
+    index = _build(tmp_path, monkeypatch, skills=[
+        {"name": "valid", "repo": _portfolio_skill_repo(tmp_path / "with", icon="assets/icon.png"), "ref": "main"},
+    ])
+    row = index["skills"][0]
+    assert row["portfolio"]["icon"] == "assets/icon.png"
+    assert "assets/icon.png" not in [f["path"] for f in row["files"]]
+    pf_schema = json.loads((REPO_ROOT / "schema" / "index.schema.json").read_text())["definitions"]["skill"][
+        "properties"]["portfolio"]
+    assert set(row["portfolio"]) <= set(pf_schema["properties"])
+    assert re.search(pf_schema["properties"]["icon"]["pattern"], row["portfolio"]["icon"])
 
 
 

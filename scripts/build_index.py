@@ -444,6 +444,8 @@ def collect_skill(skill_dir: Path, entry: dict) -> dict:
             "name": portfolio["name"],
             "chains": list(portfolio["chains"]),
         }
+        if portfolio.get("icon") is not None:
+            row["portfolio"]["icon"] = portfolio["icon"]
     row["source"] = source_block(skill_dir, entry)
     row["files"] = files
     return row
