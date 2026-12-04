@@ -207,15 +207,16 @@ over, list its old refs in the skill template's `supersedes` (`["dca@16"]` → `
 
 A skill for a venue where the owner holds positions (Outcome, Polymarket, Derive, …) declares a read-only script the Butler runs to sync what the owner holds there. It is a **separate** key from `venue` — a different script with a different contract — and it does **not** require `moneyMoving`. It sits in the one-line `metadata` JSON:
 
-`"portfolio":{"script":"scripts/portfolio.mjs","site":"https://outcome.xyz","name":"Outcome","chains":["evm"]}`
+`"portfolio":{"script":"scripts/portfolio.mjs","site":"https://outcome.xyz","name":"Outcome","chains":["evm"],"icon":"assets/icon.svg"}`
 
 | Field | Rule |
 | --- | --- |
-| `portfolio` | an object with exactly `script`, `site`, `name` and `chains` |
+| `portfolio` | an object with exactly `script`, `site`, `name` and `chains`, and optionally `icon` |
 | `script` | a published `scripts/**/*.mjs` or `.py` file, named in SKILL.md. Read-only: it never signs, never moves money, never creates a credential |
 | `site` | an https URL. Its host is the identity of the row the app shows, so it is unique across the registry (`validate.py --all` refuses a host two skills declare) |
 | `name` | 1 to 40 characters: the brand name the app shows |
 | `chains` | a non-empty subset of `evm` and `solana`, each at most once: which kinds of wallet the script can read |
+| `icon` | optional: the venue's logo, a file in the skill's own repo. A relative `.svg`, `.png` or `.webp` path of at most 200 characters, with no `.`-led or `node_modules` segment and never a URL, naming a file of at most 256 KB that is the image its extension says. The build copies it onto the index row; the Butler resolves it to the file's raw-host URL at the commit the registry built, and the app loads it from there, so it is never installed (an `assets/` folder is fine). Make it an opaque square tile: the app clips it to a circle on a dark background, so a dark mark on a transparent background disappears. Without one, the row shows the name's first letter |
 
 The body must also contain a `### Portfolio` subsection (a subsection, so the seven `##` sections stay as they are). It must:
 - name the script, and each exported read function and subcommand, with one example command and one example output;

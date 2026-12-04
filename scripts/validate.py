@@ -1688,6 +1688,12 @@ def check_skill_venue(venue, bins, issues: Issues, money_moving=None, published=
 
 
 PORTFOLIO_KEYS = ("script", "site", "name", "chains")
+# `icon` is optional: the Butler resolves it to a raw-host URL at the registry's commit and the app
+# loads it from there. The rules are the Butler's own (`isPortfolioIcon`, `ICON_MAX_BYTES`).
+PORTFOLIO_OPTIONAL_KEYS = ("icon",)
+PORTFOLIO_ICON_EXTS = (".svg", ".png", ".webp")
+PORTFOLIO_ICON_PATH_MAX = 200
+PORTFOLIO_ICON_MAX_BYTES = 256 * 1024
 PORTFOLIO_CHAINS = ("evm", "solana")
 PORTFOLIO_SCRIPT_CODES = ("RATE_LIMITED", "VENUE_DOWN", "NO_CREDENTIAL", "CREDENTIAL_INVALID", "BAD_ARGS", "UNEXPECTED")
 PORTFOLIO_MAX_POSITIONS = 50
@@ -1712,17 +1718,53 @@ def portfolio_site_host(site) -> str | None:
     return host.lower()
 
 
+def portfolio_icon_problem(icon, skill_dir: Path) -> str | None:
+    """Why `icon` is not a logo the Butler would load, or None. A relative `.svg`, `.png` or `.webp`
+    path inside the skill's own folder (no dot segment, no `node_modules`), at most 200 characters,
+    naming a file of at most 256 KB whose bytes are the image its extension says."""
+    if (
+        not isinstance(icon, str) or not icon or len(icon) > PORTFOLIO_ICON_PATH_MAX
+        or "\\" in icon or re.search(r"[\x00-\x1f\x7f]", icon)
+    ):
+        return f"must be a relative path of at most {PORTFOLIO_ICON_PATH_MAX} characters"
+    if "://" in icon or icon.startswith("/"):
+        return "must be a path inside the skill's folder, never a URL"
+    if not all(part and not part.startswith(".") and part != "node_modules" for part in icon.split("/")):
+        return "must be a relative path with no empty, dot or node_modules segment"
+    ext = next((e for e in PORTFOLIO_ICON_EXTS if icon.lower().endswith(e)), None)
+    if ext is None:
+        return "must name a .svg, .png or .webp file"
+    path = skill_dir / icon
+    if not path.is_file():
+        return f"{icon!r} is not a file in the skill's folder"
+    data = path.read_bytes()
+    if len(data) > PORTFOLIO_ICON_MAX_BYTES:
+        return f"{icon!r} is {len(data)} bytes; a logo is at most {PORTFOLIO_ICON_MAX_BYTES}"
+    looks = {
+        ".png": data[:8] == b"\x89PNG\r\n\x1a\n",
+        ".webp": data[:4] == b"RIFF" and data[8:12] == b"WEBP",
+        ".svg": b"<svg" in data[:4096].lower(),
+    }[ext]
+    if not looks:
+        return f"{icon!r} is not a {ext[1:].upper()} image"
+    return None
+
+
 def check_skill_portfolio(portfolio, skill_dir: Path, body: str, issues: Issues, published=()) -> None:
-    """`metadata.butler.portfolio`: {"script", "site", "name", "chains"} — the read-only
-    script the butler runs to sync what the owner holds on this venue. Separate from
-    `venue` and independent of moneyMoving."""
+    """`metadata.butler.portfolio`: {"script", "site", "name", "chains", "icon"?} — the read-only
+    script the butler runs to sync what the owner holds on this venue, and optionally the
+    venue's logo. Separate from `venue` and independent of moneyMoving."""
     field = "metadata.butler.portfolio"
     if not isinstance(portfolio, dict):
-        issues.error(field, 'must be an object: {"script", "site", "name", "chains"}')
+        issues.error(field, 'must be an object: {"script", "site", "name", "chains"} and optionally "icon"')
         return
     for key in portfolio:
-        if key not in PORTFOLIO_KEYS:
-            issues.error(f"{field}.{key}", "unknown key — portfolio holds only script, site, name and chains")
+        if key not in PORTFOLIO_KEYS + PORTFOLIO_OPTIONAL_KEYS:
+            issues.error(f"{field}.{key}", "unknown key — portfolio holds only script, site, name, chains and icon")
+    if "icon" in portfolio:
+        problem = portfolio_icon_problem(portfolio["icon"], skill_dir)
+        if problem:
+            issues.error(f"{field}.icon", problem)
     for key in PORTFOLIO_KEYS:
         if key not in portfolio:
             issues.error(f"{field}.{key}", "required field missing")
