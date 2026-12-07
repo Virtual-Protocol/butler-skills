@@ -17,6 +17,11 @@
       "ref": "v0.2.35"
     },
     {
+      "name": "ondoperps-xyz",
+      "repo": "https://github.com/Virtual-Protocol/butler-skill-ondoperps-xyz",
+      "ref": "v0.1.0"
+    },
+    {
       "name": "options-trading",
       "repo": "https://github.com/mamamatcha/butler-skill-yield-notes",
       "ref": "v2.18.4"
