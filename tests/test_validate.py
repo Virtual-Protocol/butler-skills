@@ -2032,6 +2032,71 @@ def test_portfolio_output_checks_orders():
     assert any("orders[0].side" in e for e in errors) and any("orders[0].type" in e for e in errors)
 
 
+def _good_notice(**over):
+    n = {
+        "key": "settled:ETH-20261225-3000-C", "subject": "ETH-20261225-3000-C",
+        "text": {"en": "Your option settled for 12.50 USD.", "ko": "settled 12.50", "zh": "settled 12.50"},
+        "push": {"en": "An option settled", "ko": "settled", "zh": "settled"},
+        "expiresAt": "2026-12-31T00:00:00Z",
+    }
+    n.update(over)
+    return n
+
+
+def test_portfolio_output_accepts_notices_and_awake_until():
+    env = _good_portfolio_envelope()
+    env["notices"] = [_good_notice(), _good_notice(key="b", subject=None, push=None, expiresAt=None)]
+    env["awakeUntil"] = "2026-12-25T10:00:00Z"
+    assert validate.check_portfolio_output(env) == []
+    env["notices"] = []
+    env["awakeUntil"] = None
+    assert validate.check_portfolio_output(env) == []
+
+
+def _with_notices(notices, **extra):
+    env = _good_portfolio_envelope()
+    env["notices"] = notices
+    env.update(extra)
+    return validate.check_portfolio_output(env)
+
+
+@pytest.mark.parametrize("notices,needle", [
+    ("x", "envelope.notices: must be an array"),
+    ([_good_notice(key=str(i)) for i in range(11)], "at most 10"),
+    ([_good_notice(), _good_notice()], "duplicate key"),
+    ([_good_notice(key="-bad")], "notices[0].key"),
+    ([_good_notice(key="a" * 81)], "notices[0].key"),
+    ([_good_notice(subject="s" * 121)], "notices[0].subject"),
+    ([_good_notice(text={"en": "a", "ko": "b"})], "text.zh: required"),
+    ([_good_notice(text={"en": "a", "ko": "b", "zh": "c", "fr": "d"})], "text.fr: unknown key"),
+    ([_good_notice(text={"en": "a" * 1001, "ko": "b", "zh": "c"})], "text.en"),
+    ([_good_notice(push={"en": "Settled 5", "ko": "a", "zh": "b"})], "push.en: must not contain digits"),
+    ([_good_notice(push={"en": "Won $", "ko": "a", "zh": "b"})], "push.en: must not contain digits"),
+    ([_good_notice(push={"en": "up 5%", "ko": "a", "zh": "b"})], "push.en"),
+    ([_good_notice(push={"en": "a" * 121, "ko": "a", "zh": "b"})], "push.en"),
+    ([_good_notice(expiresAt="soon")], "notices[0].expiresAt"),
+    ([_good_notice(extra=1)], "notices[0].extra: unknown key"),
+    ([_good_notice(subject=None, push=None) | {"text": None}], "notices[0].text"),
+])
+def test_portfolio_output_rejects_bad_notices(notices, needle):
+    errors = _with_notices(notices)
+    assert any(needle in e for e in errors), errors
+
+
+def test_portfolio_output_rejects_bad_awake_until():
+    assert any("awakeUntil" in e for e in _with_notices([], awakeUntil="tomorrow"))
+    assert any("awakeUntil" in e for e in _with_notices([], awakeUntil=5))
+
+
+def test_portfolio_output_rejects_notices_off_done():
+    errors = validate.check_portfolio_output({"ok": True, "status": "not_used", "notices": []})
+    assert any("envelope.notices: unknown key" in e for e in errors)
+    errors = validate.check_portfolio_output(
+        {"ok": False, "error": {"code": "VENUE_DOWN", "message": "x"}, "awakeUntil": None}
+    )
+    assert any("envelope.awakeUntil: unknown key" in e for e in errors)
+
+
 def test_portfolio_output_checks_error_envelopes():
     assert validate.check_portfolio_output({"ok": False}) != []
     bad_code = validate.check_portfolio_output({"ok": False, "error": {"code": "TIMEOUT", "message": "x"}})

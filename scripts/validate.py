@@ -1699,6 +1699,14 @@ PORTFOLIO_SCRIPT_CODES = ("RATE_LIMITED", "VENUE_DOWN", "NO_CREDENTIAL", "CREDEN
 PORTFOLIO_MAX_POSITIONS = 50
 PORTFOLIO_MAX_ORDERS = 50
 PORTFOLIO_MAX_DETAILS = 8
+PORTFOLIO_MAX_NOTICES = 10
+NOTICE_KEY_RE = re.compile(r"^[A-Za-z0-9][A-Za-z0-9:._-]*$")
+NOTICE_LANGS = ("en", "ko", "zh")
+NOTICE_KEY_MAX = 80
+NOTICE_SUBJECT_MAX = 120
+NOTICE_TEXT_MAX = 1000
+NOTICE_PUSH_MAX = 120
+NOTICE_PUSH_FIGURES_RE = re.compile(r"[0-9\u0660-\u0669\uff10-\uff19$\u20ac\u00a3\u00a5%\uff04\uff05\uffe5]")
 PORTFOLIO_ORDER_TYPES = ("limit", "stop", "tp", "sl", "other")
 PORTFOLIO_SUBSECTION_RE = re.compile(r"^###[ \t]+Portfolio[ \t]*$", re.MULTILINE)
 
@@ -1907,14 +1915,70 @@ def _is_iso(v) -> bool:
     return True
 
 
+def _check_i18n(obj, where: str, maximum: int, errors: list[str], no_figures: bool = False) -> None:
+    if not isinstance(obj, dict):
+        errors.append(f"{where}: must be an object with {', '.join(NOTICE_LANGS)}")
+        return
+    for lang in obj:
+        if lang not in NOTICE_LANGS:
+            errors.append(f"{where}.{lang}: unknown key")
+    for lang in NOTICE_LANGS:
+        v = obj.get(lang)
+        if lang not in obj:
+            errors.append(f"{where}.{lang}: required field missing")
+        elif not _str(maximum)(v):
+            errors.append(f"{where}.{lang}: must be a non-empty string of at most {maximum} characters")
+        elif no_figures and NOTICE_PUSH_FIGURES_RE.search(v):
+            errors.append(f"{where}.{lang}: must not contain digits or currency signs")
+
+
+def _check_notices(notices, errors: list[str]) -> None:
+    if not isinstance(notices, list):
+        errors.append("envelope.notices: must be an array")
+        return
+    if len(notices) > PORTFOLIO_MAX_NOTICES:
+        errors.append(f"envelope.notices: at most {PORTFOLIO_MAX_NOTICES} entries, got {len(notices)}")
+    seen: set = set()
+    for i, n in enumerate(notices[:PORTFOLIO_MAX_NOTICES]):
+        where = f"envelope.notices[{i}]"
+        if not isinstance(n, dict):
+            errors.append(f"{where}: must be an object")
+            continue
+        for key in n:
+            if key not in ("key", "subject", "text", "push", "expiresAt"):
+                errors.append(f"{where}.{key}: unknown key")
+        k = n.get("key")
+        if not isinstance(k, str) or not (1 <= len(k) <= NOTICE_KEY_MAX) or not NOTICE_KEY_RE.match(k):
+            errors.append(f"{where}.key: must match {NOTICE_KEY_RE.pattern} and be at most {NOTICE_KEY_MAX} characters")
+        elif k in seen:
+            errors.append(f"{where}.key: duplicate key {k!r}")
+        else:
+            seen.add(k)
+        if "subject" not in n:
+            errors.append(f"{where}.subject: required field missing")
+        elif not _opt(_str(NOTICE_SUBJECT_MAX))(n["subject"]):
+            errors.append(f"{where}.subject: must be a non-empty string of at most {NOTICE_SUBJECT_MAX} characters or null")
+        _check_i18n(n.get("text"), f"{where}.text", NOTICE_TEXT_MAX, errors)
+        if "push" not in n:
+            errors.append(f"{where}.push: required field missing")
+        elif n["push"] is not None:
+            _check_i18n(n["push"], f"{where}.push", NOTICE_PUSH_MAX, errors, no_figures=True)
+        if "expiresAt" not in n:
+            errors.append(f"{where}.expiresAt: required field missing")
+        elif not _opt(_is_iso)(n["expiresAt"]):
+            errors.append(f"{where}.expiresAt: must be an ISO-8601 timestamp or null")
+
+
 def check_portfolio_output(envelope) -> list[str]:
     """A captured stdout of a portfolio script against `portfolio/v1`: the envelope
     {ok, status, data, error}, and for `done` a Portfolio within the caps."""
     errors: list[str] = []
     if not isinstance(envelope, dict):
         return ["envelope: must be a JSON object"]
+    done = envelope.get("ok") is True and envelope.get("status") == "done"
+    allowed = ("ok", "status", "data", "error") + (("notices", "awakeUntil") if done else ())
     for key in envelope:
-        if key not in ("ok", "status", "data", "error"):
+        if key not in allowed:
             errors.append(f"envelope.{key}: unknown key")
     ok = envelope.get("ok")
     if not isinstance(ok, bool):
@@ -1952,6 +2016,10 @@ def check_portfolio_output(envelope) -> list[str]:
         "positions": (True, lambda v: isinstance(v, list), "an array"),
         "orders": (True, _opt(lambda v: isinstance(v, list)), "an array or null"),
     }, errors)
+    if "notices" in envelope:
+        _check_notices(envelope["notices"], errors)
+    if "awakeUntil" in envelope and not _opt(_is_iso)(envelope["awakeUntil"]):
+        errors.append("envelope.awakeUntil: must be an ISO-8601 timestamp or null")
     data = envelope.get("data")
     if not isinstance(data, dict):
         return errors

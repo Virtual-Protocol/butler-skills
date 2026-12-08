@@ -223,7 +223,8 @@ The body must also contain a `### Portfolio` subsection (a subsection, so the se
 - say what `valueUsd` counts, and what it leaves to the wallet's own figures;
 - say what each position and order field means at this venue;
 - list the error codes the script uses;
-- tell chat how to answer "my positions on X": read the stored rows, or run the same script with `--address`.
+- tell chat how to answer "my positions on X": read the stored rows, or run the same script with `--address`;
+- say which events produce a notice (or that none do), and what silences each.
 
 **Command line.** The runtime is chosen by the file extension:
 
@@ -273,6 +274,24 @@ Field caps, the same as the server's schema (strings are trimmed, then 1 charact
 | `asOf`, `placedAt` | ISO-8601 with seconds and a `Z` or `+HH:MM` offset |
 
 `orders: null` means "not read", never "none". Stablecoins count as 1 USD.
+
+**Notices and `awakeUntil` (optional, `done` only).** Beside `data`, a `done` envelope may carry `notices` and `awakeUntil`; both are rejected on `not_used` and on errors. A notice is one event the owner should hear about once, such as an option that settled or expires soon. The Butler delivers each through its notify route, once per venue, wallet and `key`, and the app is never involved.
+
+```
+"notices": Notice[] (at most 10, keys unique within the output),
+"awakeUntil": ISO-8601 | null   (keep the Butler up until then; the server ignores a value more than 35 days out)
+Notice = {key, subject|null, text: {en, ko, zh}, push: {en, ko, zh}|null, expiresAt (ISO-8601)|null}
+```
+
+| Field | Rule |
+| --- | --- |
+| `key` | 1 to 80 characters matching `^[A-Za-z0-9][A-Za-z0-9:._-]*$`: names one event, so the same event keeps the same key on every run |
+| `subject` | string of 1 to 120 characters or null: the venue's market id (Derive: the instrument). A duty that lists it in `REPORTS_POSITIONS` silences the notice |
+| `text` | exactly `en`, `ko` and `zh`, each 1 to 1000 characters: full sentences, figures allowed |
+| `push` | null, or exactly `en`, `ko` and `zh`, each 1 to 120 characters, with no digits and none of `$ € £ ¥ %` (it shows on the lock screen) |
+| `expiresAt` | ISO-8601 or null: after it the notice is never sent |
+
+Never name the wallet in `text` or `push`: the Butler prefixes the wallet label for a Butler (AI duty) wallet and adds nothing for the AI Wallet. A duty whose params set `REPORTS_OWN_POSITIONS` or `REPORTS_OWN_OPTIONS` to `true` silences every notice for its bound wallet. Each venue decides which events deserve a notice; never a lapsed order or a fill the owner just made. `validate.py --portfolio-output` checks all of this and rejects unknown keys.
 
 **A venue built on another venue reports only its own holdings.** What the base layer already reads for the wallet (cash, perps, orders) is not repeated. Outcome.xyz runs on Hyperliquid, whose balance, perps and orders the owner's wallet read already covers, so its portfolio reports **only the bets held**: one position per outcome held, `availableUsd: null`, `orders: null`, and `valueUsd` the sum of the bet values at mark. Counting the base layer's cash or orders here would sum it twice.
 
