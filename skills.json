@@ -27,6 +27,11 @@
       "ref": "v2.18.4"
     },
     {
+      "name": "ori-guardian",
+      "repo": "https://github.com/chanathepb-netizen/butler-skill-ori-guardian",
+      "ref": "v1.0.0"
+    },
+    {
       "name": "outcome-xyz",
       "repo": "https://github.com/Virtual-Protocol/butler-skill-outcome-xyz",
       "ref": "v2.4.0"
