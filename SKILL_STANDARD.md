@@ -365,12 +365,6 @@ are held to what the container accepts, so a skill cannot call one it lacks:
 | `acp` | the groups the container's `acp` wrapper lets through: `agent` (only `whoami`, `list`, `use`, `link`, `generate-signer-key`, `signer-status`, `help`), `browse`, `card`, `chain`, `email`, `events`, `job`, `message`, `offering`, `options` (`account` reads; `open`, `buy`, `close`, `deposit`, `withdraw` move money), `policy`, `provider`, `resource`, `site` (`acp site list`, `acp site <name> <action>`, `acp site status`: bevo-server's site rail; a site's money action files a card), `skill`, `subscription`, `trade`, `wallet` (`send-transaction`, `sign-typed-data` and `sign-message` move money: a signature can authorize a transfer). `client`, `compute` and `configure` are refused; a bare `acp` / `acp --help` is refused |
 | `bevo-send`, `bevo-rpc`, `bevo-notify` | any arguments |
 
-**Never read the owner's holdings from a script** (`bevo-read assets`, `bevo-read get /user-assets`,
-`/wallets`, `/portfolio-change`): in chat these are refused on purpose, so the model reads holdings
-whole through its `wallet_balances` tool instead of trimming them. A script that needs to know whether
-the wallet covers a move lets the move's own dry run (`acp trade --dry-run`) decide (2026-12-09, agreed
-with the owner of that rule).
-
 Any other `bevo-*` name is refused: it is not the container's, and the butler's hub
 reports it missing. Write alternatives in prose, never as `a|b` inside a command: that is
 a pipe, and its second half is a command that must be declared.
