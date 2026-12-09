@@ -1068,7 +1068,7 @@ def test_body_size_and_unclosed_fence(tmp_path):
 # --- body: the commands a skill may run -------------------------------------------------------
 
 
-def _commands(tmp_path, lines: str, bins: str = '["acp","app-checkout","bevo-automation","bevo-read","bevo-sms","bevo-wallet","bevo-x"]'):
+def _commands(tmp_path, lines: str, bins: str = '["acp","app-checkout","bevo-automation","bevo-proxy","bevo-read","bevo-sms","bevo-wallet","bevo-x"]'):
     fm = {"metadata": '{"butler":{"moneyMoving":false,"keywords":["x"],"requires":{"bins":' + bins + '}}}'}
     body = procedure_body(f"1. [ADAPT] Run:\n\n```sh\n{lines}\n```\n", moneyish=False)
     ok, result = check_skill(write_skill(tmp_path, fm=fm, body=body))
@@ -1081,6 +1081,7 @@ def _commands(tmp_path, lines: str, bins: str = '["acp","app-checkout","bevo-aut
     "bevo-sms otp --since 2026-09-09T07:20:00Z", "bevo-x search virtuals", "app-checkout screen",
     "bevo-automation create @duty.json", "bevo-read token-search VIRTUAL",
     "bevo-wallet list", "bevo-wallet create --chain pearl --label Pearl",
+    "bevo-proxy --stdin", "bevo-proxy --skill polymarket https://clob.polymarket.com/time",
 ])
 def test_commands_the_container_has_pass(tmp_path, line):
     ok, errors = _commands(tmp_path, line)
