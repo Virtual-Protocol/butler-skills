@@ -2053,6 +2053,39 @@ def test_portfolio_output_accepts_notices_and_awake_until():
     assert validate.check_portfolio_output(env) == []
 
 
+_DUTY_UUID = "123e4567-e89b-12d3-a456-426614174000"
+
+
+@pytest.mark.parametrize("placed", [
+    None,
+    {"dutyId": _DUTY_UUID},
+    {"sessionKey": "agent:main:bevo:duty:" + _DUTY_UUID},
+    {"sessionKey": "agent:main:bevo:abc"},
+])
+def test_portfolio_output_accepts_placed_from(placed):
+    env = _good_portfolio_envelope()
+    env["notices"] = [_good_notice(placedFrom=placed)]
+    assert validate.check_portfolio_output(env) == []
+
+
+@pytest.mark.parametrize("placed", [
+    "x",
+    {},
+    {"dutyId": _DUTY_UUID, "sessionKey": "agent:main:bevo:abc"},
+    {"dutyId": "not-a-uuid"},
+    {"dutyId": 5},
+    {"sessionKey": "agent:main:other"},
+    {"sessionKey": ""},
+    {"sessionKey": "agent:main:bevo:" + "a" * 200},
+    {"sessionKey": 5},
+    {"walletId": "w"},
+])
+def test_portfolio_output_rejects_bad_placed_from(placed):
+    env = _good_portfolio_envelope()
+    env["notices"] = [_good_notice(placedFrom=placed)]
+    assert any("placedFrom" in e for e in validate.check_portfolio_output(env))
+
+
 def _with_notices(notices, **extra):
     env = _good_portfolio_envelope()
     env["notices"] = notices

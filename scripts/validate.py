@@ -1700,6 +1700,9 @@ PORTFOLIO_MAX_POSITIONS = 50
 PORTFOLIO_MAX_ORDERS = 50
 PORTFOLIO_MAX_DETAILS = 8
 PORTFOLIO_MAX_NOTICES = 10
+NOTICE_DUTY_ID_RE = re.compile(r"^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$", re.IGNORECASE)
+NOTICE_SESSION_KEY_PREFIX = "agent:main:bevo:"
+NOTICE_SESSION_KEY_MAX = 200
 NOTICE_KEY_RE = re.compile(r"^[A-Za-z0-9][A-Za-z0-9:._-]*$")
 NOTICE_LANGS = ("en", "ko", "zh")
 NOTICE_KEY_MAX = 80
@@ -1932,6 +1935,24 @@ def _check_i18n(obj, where: str, maximum: int, errors: list[str], no_figures: bo
             errors.append(f"{where}.{lang}: must not contain digits or currency signs")
 
 
+def _check_placed_from(v, where: str, errors: list[str]) -> None:
+    if v is None:
+        return
+    if not isinstance(v, dict) or len(v) != 1:
+        errors.append(f"{where}: must be null or an object with exactly one of dutyId, sessionKey")
+        return
+    key, val = next(iter(v.items()))
+    if key == "dutyId":
+        if not isinstance(val, str) or not NOTICE_DUTY_ID_RE.match(val):
+            errors.append(f"{where}.dutyId: must be a canonical UUID")
+    elif key == "sessionKey":
+        if (not isinstance(val, str) or not (1 <= len(val) <= NOTICE_SESSION_KEY_MAX)
+                or not val.startswith(NOTICE_SESSION_KEY_PREFIX)):
+            errors.append(f"{where}.sessionKey: must be a string of 1 to {NOTICE_SESSION_KEY_MAX} characters starting {NOTICE_SESSION_KEY_PREFIX}")
+    else:
+        errors.append(f"{where}.{key}: unknown key")
+
+
 def _check_notices(notices, errors: list[str]) -> None:
     if not isinstance(notices, list):
         errors.append("envelope.notices: must be an array")
@@ -1945,7 +1966,7 @@ def _check_notices(notices, errors: list[str]) -> None:
             errors.append(f"{where}: must be an object")
             continue
         for key in n:
-            if key not in ("key", "subject", "text", "push", "expiresAt"):
+            if key not in ("key", "subject", "text", "push", "expiresAt", "placedFrom"):
                 errors.append(f"{where}.{key}: unknown key")
         k = n.get("key")
         if not isinstance(k, str) or not (1 <= len(k) <= NOTICE_KEY_MAX) or not NOTICE_KEY_RE.match(k):
@@ -1967,6 +1988,8 @@ def _check_notices(notices, errors: list[str]) -> None:
             errors.append(f"{where}.expiresAt: required field missing")
         elif not _opt(_is_iso)(n["expiresAt"]):
             errors.append(f"{where}.expiresAt: must be an ISO-8601 timestamp or null")
+        if "placedFrom" in n:
+            _check_placed_from(n["placedFrom"], f"{where}.placedFrom", errors)
 
 
 def check_portfolio_output(envelope) -> list[str]:

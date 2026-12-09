@@ -280,7 +280,7 @@ Field caps, the same as the server's schema (strings are trimmed, then 1 charact
 ```
 "notices": Notice[] (at most 10, keys unique within the output),
 "awakeUntil": ISO-8601 | null   (keep the Butler up until then; the server ignores a value more than 35 days out)
-Notice = {key, subject|null, text: {en, ko, zh}, push: {en, ko, zh}|null, expiresAt (ISO-8601)|null}
+Notice = {key, subject|null, text: {en, ko, zh}, push: {en, ko, zh}|null, expiresAt (ISO-8601)|null, placedFrom?: {dutyId}|{sessionKey}|null}
 ```
 
 | Field | Rule |
@@ -290,8 +290,11 @@ Notice = {key, subject|null, text: {en, ko, zh}, push: {en, ko, zh}|null, expire
 | `text` | exactly `en`, `ko` and `zh`, each 1 to 1000 characters: full sentences, figures allowed |
 | `push` | null, or exactly `en`, `ko` and `zh`, each 1 to 120 characters, with no digits and none of `$ € £ ¥ %` (it shows on the lock screen) |
 | `expiresAt` | ISO-8601 or null: after it the notice is never sent |
+| `placedFrom` | optional; null, or an object with exactly one of `dutyId` (a canonical UUID) or `sessionKey` (a string of 1 to 200 characters starting `agent:main:bevo:`): the duty or chat that placed the position, so the note links to it |
 
 Never name the wallet in `text` or `push`: the Butler prefixes the wallet label for a Butler (AI duty) wallet and adds nothing for the AI Wallet. A duty whose params set `REPORTS_OWN_POSITIONS` or `REPORTS_OWN_OPTIONS` to `true` silences every notice for its bound wallet. `validate.py --portfolio-output` checks all of this and rejects unknown keys.
+
+**Recording `placedFrom`.** The skill reads the source at placement from env, never argv: `BEVO_SESSION_ID` when it is a duty key `agent:main:bevo:duty:<uuid>`, else `BEVO_TURN_SESSION_KEY`. It keeps it under `$BEVO_SKILL_DATA_DIR/<skill>/` per (wallet, subject) until that subject's last notice can fire. An old Butler has no `BEVO_SKILL_DATA_DIR`, so the skill records nothing and sets no `placedFrom`.
 
 **What deserves a notice (owner decision 2026-12-09).** An event is a notice only when both hold:
 
