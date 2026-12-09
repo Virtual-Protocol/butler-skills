@@ -291,7 +291,14 @@ Notice = {key, subject|null, text: {en, ko, zh}, push: {en, ko, zh}|null, expire
 | `push` | null, or exactly `en`, `ko` and `zh`, each 1 to 120 characters, with no digits and none of `$ € £ ¥ %` (it shows on the lock screen) |
 | `expiresAt` | ISO-8601 or null: after it the notice is never sent |
 
-Never name the wallet in `text` or `push`: the Butler prefixes the wallet label for a Butler (AI duty) wallet and adds nothing for the AI Wallet. A duty whose params set `REPORTS_OWN_POSITIONS` or `REPORTS_OWN_OPTIONS` to `true` silences every notice for its bound wallet. Each venue decides which events deserve a notice; never a lapsed order or a fill the owner just made. `validate.py --portfolio-output` checks all of this and rejects unknown keys.
+Never name the wallet in `text` or `push`: the Butler prefixes the wallet label for a Butler (AI duty) wallet and adds nothing for the AI Wallet. A duty whose params set `REPORTS_OWN_POSITIONS` or `REPORTS_OWN_OPTIONS` to `true` silences every notice for its bound wallet. `validate.py --portfolio-output` checks all of this and rejects unknown keys.
+
+**What deserves a notice (owner decision 2026-12-09).** An event is a notice only when both hold:
+
+1. **It happens later.** The owner was not given it as the answer to what they just asked: it arrives at some future time (an option nears expiry, a bet settles, a position nears liquidation). A result the Butler can say at once (an order rejected, a cancel done, a fill the owner just made) is the chat reply, never a notice.
+2. **The owner may need to act on it, or it settles their money.** It asks for a decision or a step from them (close or roll before expiry, exercise or not, add margin before liquidation, withdraw or redeploy money that came back), or it is a settlement: every settlement is told, won or lost, because it is the final result of money they put in. A later event that needs nothing from them and settles nothing is not a notice.
+
+Which events meet both is the venue's domain knowledge, so each skill lists them in a `## Notices` table in its README (event, why it is told, key) and emits only those. Who placed the position never decides whether it is a notice: the AI Wallet in the main chat and an AI duty wallet in a duty are treated the same. Where it goes is the Butler's job, not the skill's: every notice is delivered to the owner's main chat, and when the position was placed by a duty the note also links to that duty's chat so the owner can open its context.
 
 **A venue built on another venue reports only its own holdings.** What the base layer already reads for the wallet (cash, perps, orders) is not repeated. Outcome.xyz runs on Hyperliquid, whose balance, perps and orders the owner's wallet read already covers, so its portfolio reports **only the bets held**: one position per outcome held, `availableUsd: null`, `orders: null`, and `valueUsd` the sum of the bet values at mark. Counting the base layer's cash or orders here would sum it twice.
 
