@@ -1688,6 +1688,18 @@ def check_skill_venue(venue, bins, issues: Issues, money_moving=None, published=
         issues.error(field, "precheck and withdraw must differ")
 
 
+def check_venue_close_out(butler, skill_dir: Path, published, issues: Issues) -> None:
+    field = "metadata.butler.venue"
+    if "portfolio" not in butler:
+        issues.warn(field, "precheck is deprecated: declare metadata.butler.portfolio and emit closeOut "
+                           "(with steps) on its done envelope — precheck stays only for older Butler builds")
+        return
+    scripts = [rel for rel in published if rel.startswith("scripts/")]
+    if not any("closeOut" in (skill_dir / rel).read_text(encoding="utf-8", errors="replace") for rel in scripts):
+        issues.warn(field, "precheck is deprecated: the portfolio script should emit closeOut (with steps) on "
+                           "its done envelope; no published script mentions closeOut")
+
+
 PORTFOLIO_KEYS = ("script", "site", "name", "chains")
 # `icon` is optional: the Butler resolves it to a raw-host URL at the registry's commit and the app
 # loads it from there. The rules are the Butler's own (`isPortfolioIcon`, `ICON_MAX_BYTES`).
@@ -2906,6 +2918,7 @@ def validate_skill(
             butler["venue"], butler["requires"]["bins"], issues, money_moving, published
         )
         check_money_in_transit(skill_dir, standalone, issues)
+        check_venue_close_out(butler, skill_dir, published, issues)
     if butler and "portfolio" in butler:
         check_skill_portfolio(butler["portfolio"], skill_dir, fm["_body"], issues, published)
     if butler and "templates" in butler:

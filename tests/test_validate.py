@@ -1781,6 +1781,33 @@ def test_money_in_transit_only_warns_when_the_hub_republishes(tmp_path):
     assert any("Money in transit" in w for w in result["warnings"])
 
 
+def _close_out_warnings(d):
+    ok, result = validate.validate_skill(d, validate.load_reserved(), json_mode=True, standalone=True)
+    return [w for w in result["warnings"] if "precheck is deprecated" in w], result["errors"]
+
+
+def test_a_venue_without_a_portfolio_warns_that_precheck_is_deprecated(tmp_path):
+    warnings, errors = _close_out_warnings(_venue_skill(tmp_path))
+    assert len(warnings) == 1 and "declare metadata.butler.portfolio" in warnings[0]
+    assert not any("deprecated" in e for e in errors)
+
+
+def test_a_venue_whose_portfolio_emits_no_close_out_warns(tmp_path, monkeypatch):
+    monkeypatch.setattr(validate, "check_skill_portfolio", lambda *a, **k: None)
+    meta = {"butler": {"moneyMoving": True, "keywords": ["fixture"],
+                       "requires": {"bins": ["acp", "bevo-read", "bevo-notify", "python3"]}, "venue": _VENUE,
+                       "portfolio": {"script": "scripts/portfolio.py"}}}
+    d = write_skill(tmp_path, "foo", fm={"metadata": json.dumps(meta, separators=(",", ":"))})
+    (d / "scripts").mkdir()
+    (d / "scripts" / "venue.py").write_text("print(1)\n")
+    (d / "scripts" / "portfolio.py").write_text('print({"ok": True})\n')
+    warnings, _ = _close_out_warnings(d)
+    assert len(warnings) == 1 and "no published script mentions closeOut" in warnings[0]
+    (d / "scripts" / "portfolio.py").write_text('out["closeOut"] = {}\n')
+    warnings, _ = _close_out_warnings(d)
+    assert warnings == []
+
+
 def _venue_errors(d):
     ok, result = validate.validate_skill(d, validate.load_reserved(), json_mode=True, standalone=True)
     return [e for e in result["errors"] if "venue" in e or "moneyMoving" in e]
