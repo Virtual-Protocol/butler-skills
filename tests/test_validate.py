@@ -1728,7 +1728,57 @@ def _venue_skill(tmp_path, venue=None, money=True, bins=("acp", "bevo-read", "be
     d = write_skill(tmp_path, "foo", fm={"metadata": json.dumps({"butler": butler}, separators=(",", ":"))})
     (d / "scripts").mkdir(exist_ok=True)
     (d / "scripts" / "venue.py").write_text("# fixture\n")
+    (d / "README.md").write_text(_TRANSIT_README)
     return d
+
+
+_TRANSIT_README = """# foo
+
+## Money in transit
+
+| Flow | Sent by | Normally takes | How the skill knows it landed |
+| --- | --- | --- | --- |
+| Deposit (USDC to the venue) | `deposit`; the duty's first run | minutes | the balance rises by the amount |
+| Withdrawal (to the wallet) | `withdraw` | ~10 min | the venue's history marks it final |
+"""
+
+
+def _transit_findings(d, standalone=True):
+    ok, result = validate.validate_skill(d, validate.load_reserved(), json_mode=True, standalone=standalone)
+    return [m for m in result["errors"] + result["warnings"] if "Money in transit" in m]
+
+
+def test_money_in_transit_table_with_both_rows_passes(tmp_path):
+    assert _transit_findings(_venue_skill(tmp_path)) == []
+
+
+def test_money_in_transit_missing_section_fails_standalone(tmp_path):
+    d = _venue_skill(tmp_path)
+    (d / "README.md").write_text("# foo\n\nNothing about transit.\n")
+    ok, result = validate.validate_skill(d, validate.load_reserved(), json_mode=True, standalone=True)
+    assert any("Money in transit" in e for e in result["errors"])
+
+
+def test_money_in_transit_missing_deposit_row_fails(tmp_path):
+    d = _venue_skill(tmp_path)
+    (d / "README.md").write_text(_TRANSIT_README.replace("| Deposit (USDC to the venue) | `deposit`; the duty's first run | minutes | the balance rises by the amount |\n", ""))
+    ok, result = validate.validate_skill(d, validate.load_reserved(), json_mode=True, standalone=True)
+    assert any('no row starting "Deposit"' in e for e in result["errors"])
+
+
+def test_money_in_transit_row_with_three_cells_fails(tmp_path):
+    d = _venue_skill(tmp_path)
+    (d / "README.md").write_text(_TRANSIT_README.replace("| `withdraw` | ~10 min |", "| ~10 min |"))
+    ok, result = validate.validate_skill(d, validate.load_reserved(), json_mode=True, standalone=True)
+    assert any("withdraw row needs 4" in e for e in result["errors"])
+
+
+def test_money_in_transit_only_warns_when_the_hub_republishes(tmp_path):
+    d = _venue_skill(tmp_path)
+    (d / "README.md").write_text("# foo\n")
+    ok, result = validate.validate_skill(d, validate.load_reserved(), json_mode=True, standalone=False)
+    assert not any("Money in transit" in e for e in result["errors"])
+    assert any("Money in transit" in w for w in result["warnings"])
 
 
 def _venue_errors(d):

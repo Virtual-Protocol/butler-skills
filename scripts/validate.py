@@ -2239,6 +2239,44 @@ def check_skill_layout(skill_dir: Path, issues: Issues) -> None:
         issues.error("README.md", "must not be empty")
 
 
+MONEY_IN_TRANSIT_HEADING = re.compile(r"^##\s+Money in transit\s*$", re.I | re.M)
+MONEY_IN_TRANSIT_COLUMNS = 4
+
+
+def check_money_in_transit(skill_dir: Path, standalone: bool, issues: Issues) -> None:
+    """A venue skill's README answers, per direction, how money that left one side and has not
+    reached the other is recorded and proven: a "Money in transit" table with a Deposit row and a
+    Withdrawal row, each naming who sends it, how long it takes and how it is seen to land. An
+    error in the skill's own CI; a warning when the hub republishes tags cut before this rule."""
+    report = issues.error if standalone else issues.warn
+    readme = skill_dir / "README.md"
+    text = readme.read_text(encoding="utf-8", errors="replace") if readme.is_file() else ""
+    head = MONEY_IN_TRANSIT_HEADING.search(text)
+    if not head:
+        report("README.md", "a venue skill needs a \"## Money in transit\" section with a Deposit row "
+               "and a Withdrawal row (SKILL_STANDARD.md, Money on its way counts)")
+        return
+    rest = text[head.end():]
+    nxt = re.search(r"^##\s", rest, re.M)
+    section = rest[: nxt.start()] if nxt else rest
+    rows = []
+    for line in section.splitlines():
+        line = line.strip()
+        if not line.startswith("|"):
+            continue
+        cells = [c.strip() for c in line.strip("|").split("|")]
+        if cells and not set(cells[0]) <= set("-: "):
+            rows.append(cells)
+    for direction in ("deposit", "withdraw"):
+        row = next((r for r in rows if r[0].lstrip("*_ ").lower().startswith(direction)), None)
+        if row is None:
+            report("README.md", f"Money in transit: no row starting \"{direction.capitalize()}\" — every "
+                   "venue skill answers for both directions, \"none\" only with the reason")
+        elif len(row) < MONEY_IN_TRANSIT_COLUMNS or not all(row[:MONEY_IN_TRANSIT_COLUMNS]):
+            report("README.md", f"Money in transit: the {direction} row needs {MONEY_IN_TRANSIT_COLUMNS} "
+                   "filled cells: flow, who sends it, how long it takes, how the skill knows it landed")
+
+
 def check_node_manifests(skill_dir: Path, issues: Issues) -> None:
     """package.json and package-lock.json are published as a pair: the butler installs
     with `npm ci`, which needs both. Install hooks never run (--ignore-scripts)."""
@@ -2834,6 +2872,7 @@ def validate_skill(
         check_skill_venue(
             butler["venue"], butler["requires"]["bins"], issues, money_moving, published
         )
+        check_money_in_transit(skill_dir, standalone, issues)
     if butler and "portfolio" in butler:
         check_skill_portfolio(butler["portfolio"], skill_dir, fm["_body"], issues, published)
     if butler and "templates" in butler:
