@@ -2020,6 +2020,66 @@ def test_portfolio_output_rejects_bad_envelopes(path, value, needle):
     assert any(needle in e for e in errors), errors
 
 
+def _good_close_out():
+    return {
+        "freeUsd": 12.5,
+        "inTransitUsd": 0,
+        "positions": [{
+            "key": "spot:#1", "title": "Bulgaria v Iceland", "valueUsd": 5.5, "size": 10,
+            "fairPrice": 0.55, "fairSource": "mark", "closePrice": 0.54, "entryPrice": None,
+            "expiresAt": "2026-12-20T00:00:00+00:00", "closable": True,
+        }],
+        "orders": [{"key": "oid:9", "title": "Buy Yes", "reservedUsd": 1.2}],
+        "held": [{"key": "spot:#2", "title": "Dust", "valueUsd": None}],
+        "holdUntil": None,
+    }
+
+
+def test_portfolio_output_accepts_close_out_on_done():
+    env = _good_portfolio_envelope()
+    env["closeOut"] = _good_close_out()
+    assert validate.check_portfolio_output(env) == []
+    env["closeOut"]["positions"][0]["fairSource"] = None
+    env["closeOut"]["holdUntil"] = "2026-12-11T10:00:00Z"
+    assert validate.check_portfolio_output(env) == []
+
+
+def test_portfolio_output_rejects_bad_close_out():
+    def errors_for(mutate):
+        env = _good_portfolio_envelope()
+        env["closeOut"] = _good_close_out()
+        mutate(env["closeOut"])
+        return validate.check_portfolio_output(env)
+
+    assert any("closeOut.extra" in e for e in errors_for(lambda c: c.update(extra=1)))
+    assert any("closeOut.freeUsd" in e for e in errors_for(lambda c: c.update(freeUsd=-1)))
+    assert any("closeOut.held" in e for e in errors_for(lambda c: c.pop("held")))
+    assert any("holdUntil" in e for e in errors_for(lambda c: c.update(holdUntil="2026-12-11T10:00:00")))
+    assert any("expiresAt" in e for e in errors_for(lambda c: c["positions"][0].update(expiresAt="2026-12-20")))
+    assert any("fairSource" in e for e in errors_for(lambda c: c["positions"][0].update(fairSource="last")))
+    assert any("closable" in e for e in errors_for(lambda c: c["positions"][0].update(closable="yes")))
+    assert any("positions[0].zzz" in e for e in errors_for(lambda c: c["positions"][0].update(zzz=1)))
+    assert any("orders[0].reservedUsd" in e for e in errors_for(lambda c: c["orders"][0].update(reservedUsd="1")))
+    too_many = [{"key": f"k{i}", "title": "t", "valueUsd": 1} for i in range(201)]
+    assert any("at most 200" in e for e in errors_for(lambda c: c.update(held=too_many)))
+    assert any("closeOut" in e for e in validate.check_portfolio_output({**_good_portfolio_envelope(), "closeOut": "x"}))
+
+
+def test_portfolio_output_close_out_only_on_done():
+    not_used = {"ok": True, "status": "not_used", "closeOut": _good_close_out()}
+    assert any("closeOut" in e for e in validate.check_portfolio_output(not_used))
+    failed = {"ok": False, "error": {"code": "VENUE_DOWN", "message": "down"}, "closeOut": _good_close_out()}
+    assert any("closeOut" in e for e in validate.check_portfolio_output(failed))
+
+
+def test_portfolio_output_known_account_on_errors_only():
+    err = {"code": "VENUE_DOWN", "message": "down"}
+    assert validate.check_portfolio_output({"ok": False, "error": err, "knownAccount": True}) == []
+    assert any("knownAccount" in e for e in validate.check_portfolio_output({"ok": False, "error": err, "knownAccount": "yes"}))
+    assert any("knownAccount" in e for e in validate.check_portfolio_output({**_good_portfolio_envelope(), "knownAccount": True}))
+    assert any("knownAccount" in e for e in validate.check_portfolio_output({"ok": True, "status": "not_used", "knownAccount": True}))
+
+
 def test_portfolio_output_checks_orders():
     env = _good_portfolio_envelope()
     order = {

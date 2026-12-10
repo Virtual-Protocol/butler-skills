@@ -169,7 +169,7 @@ Amounts are USD and at least 0. The venue is **unreadable** on any of: a non-zer
 
 **Money on its way counts.** `inTransitUsd` holds every deposit the venue has not credited yet and every withdrawal that has not landed in the wallet yet; a delete waits for it. A skill records each deposit and withdrawal it submits (amount, time, the venue's id for it) the moment the venue accepts it, in a file under `$HOME`, so the chat path and the teardown path share one record. A record is settled when either source confirms it: the money seen on-chain (a token transfer from the venue's payout address, the amount within the venue's fee of what was asked), or the venue's own history marking it final. With no record (lost or never written), the venue's own history of the last 24 h stands in: anything not final counts. A record the venue marks failed, or one still unconfirmed past the venue's normal time plus margin (Derive: 1 h), makes the venue unreadable with a reason that names the amount and when it left. Both sources failing while a record is open is unreadable too, never 0. The payout addresses, status names and time limit are the skill's own, and every venue skill documents them in a "Money in transit" section of its README: which of its flows leave money in transit (deposit, withdrawal, bridge, settlement), how long each normally takes, and how the skill tells when each one has landed (the venue API it reads, or the on-chain transfer it matches). The surest proof wins: a transaction hash the venue hands back for the payout, checked on-chain, beats a transfer matched by amount and time, which beats the venue's status alone. A transfer that proved one record never proves another.
 
-A venue that lives inside another venue's account (Outcome inside Hyperliquid, say) reports in `freeUsd` only the cash that is its own, and 0 for the shared account's cash, so a teardown never counts the same dollars twice. Its withdraw likewise moves no cash: that belongs to the shared account's venue.
+A venue that lives inside another venue's account (Outcome inside Hyperliquid, say) reports in `freeUsd` only the cash that is its own, and 0 for the shared account's cash, so a teardown never counts the same dollars twice. Its withdraw likewise moves no cash: that belongs to the shared account's venue. The same rule holds for `closeOut.freeUsd` and for a portfolio's `availableUsd`.
 
 A `key` names the thing itself, not the skill's view of it. Orders and tokens that live on Hyperliquid use Hyperliquid's own ids: an order is `oid:<order id>`, a spot token or outcome share is `spot:<coin>` (`spot:#114930`). bevo-server reads the same wallet's Hyperliquid orders and tokens under those keys, and a delete's summary counts one key once; any other key shows the same order or bet twice.
 
@@ -260,6 +260,26 @@ Position = {id, market, outcome|null, side, size, unit, entryPrice|null, markPri
 Order    = {id, market, outcome|null, side: "buy"|"sell", type: "limit"|"stop"|"tp"|"sl"|"other",
             price|null, size, unit, filled|null, reservedUsd|null, placedAt (ISO-8601)|null}
 ```
+
+**Close-out view (`closeOut`, optional).** On a `done` envelope for a wallet, the script may add a top-level `closeOut` next to `data` (the Platforms sync body never carries it). It is the same view `venue.precheck` prints, with the fair-price detail a close needs:
+
+```
+closeOut = { freeUsd: number|null, inTransitUsd: number|null,
+             positions: [{key, title, valueUsd|null, size|null, fairPrice|null, fairSource: "mark"|"mid"|null,
+                          closePrice|null, entryPrice|null, expiresAt: ISO-8601 with offset|null, closable: bool}],
+             orders: [{key, title, reservedUsd|null}],
+             held: [{key, title, valueUsd|null}],
+             holdUntil: ISO-8601 with offset|null }
+```
+
+Amounts are USD and prices are per unit; null when unknown. Each list holds at most 200 rows. `closable` is false for a position the close rule cannot close yet. `closeOut` means the same as the precheck fields of the same name: money in transit counts, and a venue inside another venue's account reports only its own cash. `validate.py` allows `closeOut` on `done` only (never required) and rejects unknown keys. The Butler's close-out and background report read `closeOut` when the portfolio declares the wallet's chain and fall back to `precheck`.
+
+**`not_used` means readable and empty.** The skill could read the venue for this wallet and found nothing: no account, or an account with no positions, orders or cash. A wallet it could not read is an error envelope, never `not_used`.
+
+**`knownAccount` on errors.** An error envelope may carry a top-level `knownAccount: true` when the skill knows the wallet has an account at the venue although this read failed. `validate.py` allows `knownAccount` (a boolean) on error envelopes only.
+
+**One function behind both.** A skill that declares `venue` and `portfolio` builds `closeOut` and the `venue.precheck` output from the same function, with `precheck` a thin wrapper that prints those numbers (`{venue, readable, reason, freeUsd, inTransitUsd, positions:[{key,title,valueUsd,closable}], orders, held}`), so the two can never disagree.
+
 
 Field caps, the same as the server's schema (strings are trimmed, then 1 character minimum):
 

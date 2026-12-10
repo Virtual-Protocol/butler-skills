@@ -1699,6 +1699,7 @@ PORTFOLIO_SCRIPT_CODES = ("RATE_LIMITED", "VENUE_DOWN", "NO_CREDENTIAL", "CREDEN
 PORTFOLIO_MAX_POSITIONS = 50
 PORTFOLIO_MAX_ORDERS = 50
 PORTFOLIO_MAX_DETAILS = 8
+PORTFOLIO_MAX_CLOSE_OUT_ROWS = 200
 PORTFOLIO_MAX_NOTICES = 10
 NOTICE_DUTY_ID_RE = re.compile(r"^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$", re.IGNORECASE)
 NOTICE_SESSION_KEY_PREFIX = "agent:main:bevo:"
@@ -1992,6 +1993,52 @@ def _check_notices(notices, errors: list[str]) -> None:
             _check_placed_from(n["placedFrom"], f"{where}.placedFrom", errors)
 
 
+def _check_close_out(close_out, errors: list[str]) -> None:
+    usd = _opt(_nonneg)
+    _check_fields(close_out, "closeOut", {
+        "freeUsd": (True, usd, "a number from 0 to 1e15 or null"),
+        "inTransitUsd": (True, usd, "a number from 0 to 1e15 or null"),
+        "positions": (True, lambda v: isinstance(v, list), "an array"),
+        "orders": (True, lambda v: isinstance(v, list), "an array"),
+        "held": (True, lambda v: isinstance(v, list), "an array"),
+        "holdUntil": (True, _opt(_is_iso), "an ISO-8601 timestamp with offset or null"),
+    }, errors)
+    if not isinstance(close_out, dict):
+        return
+    row_specs = {
+        "positions": {
+            "key": (True, _str(120), "a non-empty string of at most 120 characters"),
+            "title": (True, _str(200), "a non-empty string of at most 200 characters"),
+            "valueUsd": (True, usd, "a number from 0 to 1e15 or null"),
+            "size": (True, _opt(_usd), "a number within +-1e15 or null"),
+            "fairPrice": (True, usd, "a number from 0 to 1e15 or null"),
+            "fairSource": (True, lambda v: v in ("mark", "mid", None), '"mark", "mid" or null'),
+            "closePrice": (True, usd, "a number from 0 to 1e15 or null"),
+            "entryPrice": (True, usd, "a number from 0 to 1e15 or null"),
+            "expiresAt": (True, _opt(_is_iso), "an ISO-8601 timestamp with offset or null"),
+            "closable": (True, lambda v: isinstance(v, bool), "true or false"),
+        },
+        "orders": {
+            "key": (True, _str(120), "a non-empty string of at most 120 characters"),
+            "title": (True, _str(200), "a non-empty string of at most 200 characters"),
+            "reservedUsd": (True, usd, "a number from 0 to 1e15 or null"),
+        },
+        "held": {
+            "key": (True, _str(120), "a non-empty string of at most 120 characters"),
+            "title": (True, _str(200), "a non-empty string of at most 200 characters"),
+            "valueUsd": (True, usd, "a number from 0 to 1e15 or null"),
+        },
+    }
+    for name, spec in row_specs.items():
+        rows = close_out.get(name)
+        if not isinstance(rows, list):
+            continue
+        if len(rows) > PORTFOLIO_MAX_CLOSE_OUT_ROWS:
+            errors.append(f"closeOut.{name}: at most {PORTFOLIO_MAX_CLOSE_OUT_ROWS} entries, got {len(rows)}")
+        for i, row in enumerate(rows[:PORTFOLIO_MAX_CLOSE_OUT_ROWS]):
+            _check_fields(row, f"closeOut.{name}[{i}]", spec, errors)
+
+
 def check_portfolio_output(envelope) -> list[str]:
     """A captured stdout of a portfolio script against `portfolio/v1`: the envelope
     {ok, status, data, error}, and for `done` a Portfolio within the caps."""
@@ -1999,7 +2046,9 @@ def check_portfolio_output(envelope) -> list[str]:
     if not isinstance(envelope, dict):
         return ["envelope: must be a JSON object"]
     done = envelope.get("ok") is True and envelope.get("status") == "done"
-    allowed = ("ok", "status", "data", "error") + (("notices", "awakeUntil") if done else ())
+    allowed = ("ok", "status", "data", "error") + (
+        ("notices", "awakeUntil", "closeOut") if done else ("knownAccount",) if envelope.get("ok") is False else ()
+    )
     for key in envelope:
         if key not in allowed:
             errors.append(f"envelope.{key}: unknown key")
@@ -2015,6 +2064,8 @@ def check_portfolio_output(envelope) -> list[str]:
             "message": (True, lambda v: isinstance(v, str) and len(v) <= 200, "a string of at most 200 characters"),
             "hint": (False, lambda v: isinstance(v, str), "a string"),
         }, errors)
+        if "knownAccount" in envelope and not isinstance(envelope["knownAccount"], bool):
+            errors.append("envelope.knownAccount: must be true or false")
         if envelope.get("status") not in (None, "error"):
             errors.append('envelope.status: must be "error" or absent when ok is false')
         if envelope.get("data") is not None:
@@ -2043,6 +2094,8 @@ def check_portfolio_output(envelope) -> list[str]:
         _check_notices(envelope["notices"], errors)
     if "awakeUntil" in envelope and not _opt(_is_iso)(envelope["awakeUntil"]):
         errors.append("envelope.awakeUntil: must be an ISO-8601 timestamp or null")
+    if "closeOut" in envelope:
+        _check_close_out(envelope["closeOut"], errors)
     data = envelope.get("data")
     if not isinstance(data, dict):
         return errors
