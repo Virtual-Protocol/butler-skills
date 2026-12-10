@@ -2115,6 +2115,49 @@ def test_portfolio_output_rejects_bad_close_out():
     assert any("closeOut" in e for e in validate.check_portfolio_output({**_good_portfolio_envelope(), "closeOut": "x"}))
 
 
+def _good_steps():
+    return [
+        {"key": "cancel_orders", "label": "Cancel open orders", "state": "done", "count": 2},
+        {"key": "close_positions", "label": "Close positions", "state": "current", "count": 1,
+         "reason": "price_too_far", "holdUntil": "2026-12-12T08:00:00+00:00"},
+        {"key": "withdraw", "label": "Withdraw cash", "state": "pending", "usd": 40.5, "since": None},
+        {"key": "my_venue_thing", "label": "Venue specific", "state": "skipped"},
+    ]
+
+
+def test_portfolio_output_accepts_close_out_steps():
+    env = _good_portfolio_envelope()
+    env["closeOut"] = {**_good_close_out(), "steps": _good_steps()}
+    assert validate.check_portfolio_output(env) == []
+    env["closeOut"]["steps"] = []
+    assert validate.check_portfolio_output(env) == []
+
+
+def test_portfolio_output_rejects_bad_close_out_steps():
+    def errors_for(mutate):
+        env = _good_portfolio_envelope()
+        env["closeOut"] = {**_good_close_out(), "steps": _good_steps()}
+        mutate(env["closeOut"]["steps"])
+        return validate.check_portfolio_output(env)
+
+    assert any("steps[0].state" in e for e in errors_for(lambda s: s[0].update(state="running")))
+    assert any("steps[0].key" in e for e in errors_for(lambda s: s[0].update(key="CancelOrders")))
+    assert any("steps[0].key" in e for e in errors_for(lambda s: s[0].update(key="a" * 41)))
+    assert any("steps[0].label" in e for e in errors_for(lambda s: s[0].update(label="x" * 81)))
+    assert any("steps[0].label" in e for e in errors_for(lambda s: s[0].pop("label")))
+    assert any("steps[0].count" in e for e in errors_for(lambda s: s[0].update(count=-1)))
+    assert any("steps[0].count" in e for e in errors_for(lambda s: s[0].update(count=1.5)))
+    assert any("steps[2].usd" in e for e in errors_for(lambda s: s[2].update(usd=-0.1)))
+    assert any("steps[1].holdUntil" in e for e in errors_for(lambda s: s[1].update(holdUntil="tomorrow")))
+    assert any("steps[2].since" in e for e in errors_for(lambda s: s[2].update(since="2026-12-11T10:00:00")))
+    assert any("steps[1].reason" in e for e in errors_for(lambda s: s[1].update(reason="Too far!")))
+    assert any("steps[0].zzz" in e for e in errors_for(lambda s: s[0].update(zzz=1)))
+    assert any("at most 20" in e for e in errors_for(lambda s: s.extend([s[0]] * 20)))
+    env = _good_portfolio_envelope()
+    env["closeOut"] = {**_good_close_out(), "steps": {}}
+    assert any("closeOut.steps" in e for e in validate.check_portfolio_output(env))
+
+
 def test_portfolio_output_close_out_only_on_done():
     not_used = {"ok": True, "status": "not_used", "closeOut": _good_close_out()}
     assert any("closeOut" in e for e in validate.check_portfolio_output(not_used))

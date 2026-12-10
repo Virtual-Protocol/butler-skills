@@ -181,7 +181,7 @@ A venue that lives inside another venue's account (Outcome inside Hyperliquid, s
 
 A `key` names the thing itself, not the skill's view of it. Orders and tokens that live on Hyperliquid use Hyperliquid's own ids: an order is `oid:<order id>`, a spot token or outcome share is `spot:<coin>` (`spot:#114930`). bevo-server reads the same wallet's Hyperliquid orders and tokens under those keys, and a delete's summary counts one key once; any other key shows the same order or bet twice.
 
-precheck may also report `held` rows, `"held":[{"key","title","valueUsd":num|null}]` (at most 200): value kept in the wallet that never blocks a delete. precheck depends on no installed package (no `node_modules`, no pip dependency) and gets no signer. withdraw signs only as the wallet the Butler pins with `--walletid` / `--address`, never the owner's main wallet. A venue `id` never changes once published.
+precheck may also report `held` rows, `"held":[{"key","title","valueUsd":num|null}]` (at most 200): value kept in the wallet that never blocks a delete. It may also report `steps`, the same rows as `closeOut.steps` (below). precheck depends on no installed package (no `node_modules`, no pip dependency) and gets no signer. withdraw signs only as the wallet the Butler pins with `--walletid` / `--address`, never the owner's main wallet. A venue `id` never changes once published.
 
 **withdraw behaviour:** `--cash` cancels every open order and returns all free venue cash to the same sub-wallet on-chain. `--all` additionally closes every position first, at a fair price (below), and takes the cash out only once every position and order is gone: while anything is kept or pending, the cash stays at the venue and is reported `pending`, so the fee is paid once and a cross-margin position never loses its cushion. It is idempotent and re-runnable, and it never sends to any address but the same sub-wallet.
 
@@ -277,16 +277,21 @@ closeOut = { freeUsd: number|null, inTransitUsd: number|null,
                           closePrice|null, entryPrice|null, expiresAt: ISO-8601 with offset|null, closable: bool}],
              orders: [{key, title, reservedUsd|null}],
              held: [{key, title, valueUsd|null}],
-             holdUntil: ISO-8601 with offset|null }
+             holdUntil: ISO-8601 with offset|null,
+             steps?: [{key, label, state: "done"|"current"|"pending"|"skipped",
+                       usd?: number|null, count?: int|null, reason?: str|null,
+                       holdUntil?: ISO-8601 with offset|null, since?: ISO-8601 with offset|null}] }
 ```
 
 Amounts are USD and prices are per unit; null when unknown. A position's `size` is signed: negative for a short (a sold option, a short perp), positive for a long. Each list holds at most 200 rows. `closable` is false for a position the close rule cannot close yet. `closeOut` means the same as the precheck fields of the same name: money in transit counts, and a venue inside another venue's account reports only its own cash. `validate.py` allows `closeOut` on `done` only (never required) and rejects unknown keys. The Butler's close-out and background report read `closeOut` when the portfolio declares the wallet's chain and fall back to `precheck`.
+
+**Close-out steps (`steps`, optional).** What `withdraw --all` still has to do at this venue, one row per step, in the order it runs them, derived from the current reading (not from a log), so the same function fills `closeOut.steps` and precheck's `steps`. `key` is snake_case, at most 40 characters; common keys are `cancel_orders`, `close_positions`, `withdraw`, `unstake`, `claim`, `redeem`, `wait_unlock`, and any other key is allowed and shown by its `label` (short English, at most 80 characters, used when the app has no translation for `key`). `state` is `done`, `current` (under way, e.g. a withdrawal the venue accepted that has not landed), `pending` (waits for an earlier step) or `skipped` (nothing to do). `usd` / `count` say what the step moves or handles; `reason` is a snake_case code such as `price_too_far` or `no_counterparty`; `holdUntil` (when the step is retried) and `since` (when it started) are ISO-8601 with offset. A venue with nothing to do reports its steps `skipped`. At most 20 rows. The Butler forwards `steps` untouched and bevo-server keeps it in the close-out snapshot.
 
 **`not_used` means readable and empty.** The skill could read the venue for this wallet and found nothing: no account, or an account with no positions, orders or cash. A wallet it could not read is an error envelope, never `not_used`.
 
 **`knownAccount` on errors.** An error envelope may carry a top-level `knownAccount: true` when the skill knows the wallet has an account at the venue although this read failed. `validate.py` allows `knownAccount` (a boolean) on error envelopes only.
 
-**One function behind both.** A skill that declares `venue` and `portfolio` builds `closeOut` and the `venue.precheck` output from the same function, with `precheck` a thin wrapper that prints those numbers (`{venue, readable, reason, freeUsd, inTransitUsd, positions:[{key,title,valueUsd,closable}], orders, held}`), so the two can never disagree.
+**One function behind both.** A skill that declares `venue` and `portfolio` builds `closeOut` and the `venue.precheck` output from the same function, with `precheck` a thin wrapper that prints those numbers (`{venue, readable, reason, freeUsd, inTransitUsd, positions:[{key,title,valueUsd,closable}], orders, held, steps?}`), so the two can never disagree.
 
 
 Field caps, the same as the server's schema (strings are trimmed, then 1 character minimum):

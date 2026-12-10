@@ -1701,6 +1701,11 @@ PORTFOLIO_MAX_POSITIONS = 50
 PORTFOLIO_MAX_ORDERS = 50
 PORTFOLIO_MAX_DETAILS = 8
 PORTFOLIO_MAX_CLOSE_OUT_ROWS = 200
+CLOSE_OUT_MAX_STEPS = 20
+CLOSE_OUT_STEP_KEY_RE = re.compile(r"^[a-z][a-z0-9]*(_[a-z0-9]+)*$")
+CLOSE_OUT_STEP_KEY_MAX = 40
+CLOSE_OUT_STEP_LABEL_MAX = 80
+CLOSE_OUT_STEP_STATES = ("done", "current", "pending", "skipped")
 PORTFOLIO_MAX_NOTICES = 10
 NOTICE_DUTY_ID_RE = re.compile(r"^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$", re.IGNORECASE)
 NOTICE_SESSION_KEY_PREFIX = "agent:main:bevo:"
@@ -1994,6 +1999,32 @@ def _check_notices(notices, errors: list[str]) -> None:
             _check_placed_from(n["placedFrom"], f"{where}.placedFrom", errors)
 
 
+def _check_close_out_steps(steps, where: str, errors: list[str]) -> None:
+    if not isinstance(steps, list):
+        return
+    if len(steps) > CLOSE_OUT_MAX_STEPS:
+        errors.append(f"{where}: at most {CLOSE_OUT_MAX_STEPS} entries, got {len(steps)}")
+    usd = _opt(_nonneg)
+    spec = {
+        "key": (True, lambda v: isinstance(v, str) and len(v) <= CLOSE_OUT_STEP_KEY_MAX
+                and bool(CLOSE_OUT_STEP_KEY_RE.match(v)),
+                f"a snake_case string of at most {CLOSE_OUT_STEP_KEY_MAX} characters"),
+        "label": (True, _str(CLOSE_OUT_STEP_LABEL_MAX),
+                  f"a non-empty string of at most {CLOSE_OUT_STEP_LABEL_MAX} characters"),
+        "state": (True, lambda v: v in CLOSE_OUT_STEP_STATES, " | ".join(CLOSE_OUT_STEP_STATES)),
+        "usd": (False, usd, "a number from 0 to 1e15 or null"),
+        "count": (False, _opt(lambda v: isinstance(v, int) and not isinstance(v, bool) and 0 <= v <= PORTFOLIO_BOUND),
+                  "a whole number from 0 or null"),
+        "reason": (False, _opt(lambda v: isinstance(v, str) and len(v) <= CLOSE_OUT_STEP_KEY_MAX
+                               and bool(CLOSE_OUT_STEP_KEY_RE.match(v))),
+                   f"a snake_case string of at most {CLOSE_OUT_STEP_KEY_MAX} characters or null"),
+        "holdUntil": (False, _opt(_is_iso), "an ISO-8601 timestamp with offset or null"),
+        "since": (False, _opt(_is_iso), "an ISO-8601 timestamp with offset or null"),
+    }
+    for i, step in enumerate(steps[:CLOSE_OUT_MAX_STEPS]):
+        _check_fields(step, f"{where}[{i}]", spec, errors)
+
+
 def _check_close_out(close_out, errors: list[str]) -> None:
     usd = _opt(_nonneg)
     _check_fields(close_out, "closeOut", {
@@ -2003,9 +2034,11 @@ def _check_close_out(close_out, errors: list[str]) -> None:
         "orders": (True, lambda v: isinstance(v, list), "an array"),
         "held": (True, lambda v: isinstance(v, list), "an array"),
         "holdUntil": (True, _opt(_is_iso), "an ISO-8601 timestamp with offset or null"),
+        "steps": (False, lambda v: isinstance(v, list), "an array"),
     }, errors)
     if not isinstance(close_out, dict):
         return
+    _check_close_out_steps(close_out.get("steps"), "closeOut.steps", errors)
     row_specs = {
         "positions": {
             "key": (True, _str(120), "a non-empty string of at most 120 characters"),
