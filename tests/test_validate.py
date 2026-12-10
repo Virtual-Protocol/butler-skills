@@ -2327,3 +2327,27 @@ def test_skill_template_takes_the_skill_version(tmp_path):
     ok, result = check_skill(d)
     assert not ok
     assert any("templates/valid:" in e and "drop `version`" in e for e in result["errors"]), result["errors"]
+
+
+def test_skill_size_cap_counts_only_what_is_published(tmp_path):
+    d = write_skill(tmp_path)
+    (d / "tests").mkdir()
+    (d / "tests" / "big_fixture.json").write_bytes(b"x" * (validate.MAX_TREE_BYTES + 1))
+    ok, result = check_skill(d)
+    assert not any("bytes published" in e or "bytes in total" in e for e in result["errors"])
+
+
+def test_skill_published_files_over_the_cap_are_refused(tmp_path):
+    d = write_skill(tmp_path)
+    (d / "references").mkdir(exist_ok=True)
+    (d / "references" / "huge.md").write_bytes(b"x" * (validate.MAX_TREE_BYTES + 1))
+    ok, result = check_skill(d)
+    assert any(f"bytes published, must be <= {validate.MAX_TREE_BYTES}" in e for e in result["errors"])
+
+
+def test_skill_repo_over_the_repo_cap_is_refused(tmp_path):
+    d = write_skill(tmp_path)
+    (d / "tests").mkdir()
+    (d / "tests" / "huge.bin").write_bytes(b"\0" * (validate.MAX_SKILL_REPO_BYTES + 1))
+    ok, result = check_skill(d)
+    assert any(f"bytes in total, must be <= {validate.MAX_SKILL_REPO_BYTES}" in e for e in result["errors"])

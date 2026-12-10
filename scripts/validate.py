@@ -86,6 +86,7 @@ MAX_DESCRIPTION = 200  # composed into a 280-char field with a settings clause a
 # checkout that breaks any of these before copying a single file).
 MAX_TREE_FILES = 50
 MAX_TREE_BYTES = 1024 * 1024
+MAX_SKILL_REPO_BYTES = 8 * 1024 * 1024
 MAX_NODE_MODULES_BYTES = 150 * 1024 * 1024
 NODE_MODULES_LIMIT_ENV = "BUTLER_SKILLS_MAX_NODE_MODULES_BYTES"
 NPM_CI_TIMEOUT_S = 120
@@ -2212,8 +2213,11 @@ def check_skill_layout(skill_dir: Path, issues: Issues) -> None:
                     )
     if count > MAX_TREE_FILES:
         issues.error("layout", f"{count} files, must be <= {MAX_TREE_FILES}")
-    if total > MAX_TREE_BYTES:
-        issues.error("layout", f"{total} bytes in total, must be <= {MAX_TREE_BYTES}")
+    published = sum((skill_dir / rel).stat().st_size for rel in skill_published_files(skill_dir))
+    if published > MAX_TREE_BYTES:
+        issues.error("layout", f"{published} bytes published, must be <= {MAX_TREE_BYTES}")
+    if total > MAX_SKILL_REPO_BYTES:
+        issues.error("layout", f"{total} bytes in total, must be <= {MAX_SKILL_REPO_BYTES}")
     check_node_manifests(skill_dir, issues)
     if (skill_dir / "duty.py").exists():
         issues.error(

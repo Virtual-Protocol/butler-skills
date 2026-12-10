@@ -72,7 +72,8 @@ tells a skill from a template by itself — there is no flag.
 | Rule | Limit |
 | --- | --- |
 | Regular files in the tree | <= 50 (`.git` and `__pycache__` excluded) |
-| Total bytes | <= 1 MB |
+| Published bytes (SKILL.md, `references/`, `scripts/`, package manifests: what reaches the Butler) | <= 1 MB |
+| Total bytes in the repo (tests, templates, assets included) | <= 8 MB |
 | Symlinks | none, anywhere |
 | Nested repositories / submodules | none — no `.gitmodules`, no `.git` below the top level |
 
