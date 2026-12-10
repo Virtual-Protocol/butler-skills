@@ -343,6 +343,17 @@ other material is a `###` subsection of one of them:
 `## When to use` · `## Before you start` · `## Procedure` · `## Idempotency and retries` ·
 `## Failure handling` · `## Limits` · `## Say to the owner`
 
+### The body is the index; detail lives in references
+
+The model reads the whole body every time the skill is used; a `references/*.md` file only when
+the body sends it there. So the body holds three things: the rules that apply every time (above
+all, anything about money: confirmations, which script may move it, which price to quote), the
+entry point for each task, and when to open which reference. Steps, field lists, edge cases and
+venue detail go in references, one file per task or topic. Point to a reference with a trigger,
+not a "see also": "Before placing a bet, read `references/bet.md`", never "details in bet.md".
+A money rule never lives only in a reference, because the model may not open it. Every reference
+the body names is fetched at install, and so is every file a fetched reference names.
+
 The retired OpenClaw sections are refused with a pointer: `## One-off procedure` is now
 `## Procedure`; `## Customize` folds into `## Before you start`; `## Duty procedure` is a
 duty template, never a skill section.
