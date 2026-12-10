@@ -1149,7 +1149,7 @@ SHELL_LANGS = frozenset({"", "sh", "bash", "shell", "console", "zsh", "shell-ses
 # primitive. Any other `bevo-*` name is not the container's: its hub reports it missing.
 SKILL_COMMANDS = frozenset({
     "bevo-read", "bevo-send", "bevo-wallet", "bevo-rpc", "bevo-notify", "bevo-sms", "bevo-x",
-    "bevo-automation", "acp", "app-checkout",
+    "bevo-automation", "bevo-proxy", "acp", "app-checkout",
 })
 
 # Subcommand tables, each read off the command's own dispatch in virtuals-agent
