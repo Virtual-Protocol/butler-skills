@@ -51,13 +51,13 @@
     {
       "name": "outcome-bet",
       "repo": "https://github.com/Virtual-Protocol/butler-skill-outcome-xyz",
-      "ref": "v2.4.0",
+      "ref": "v2.6.0",
       "path": "templates/outcome-bet"
     },
     {
       "name": "papertrade-farm",
       "repo": "https://github.com/Virtual-Protocol/butler-skill-papertrade-xyz",
-      "ref": "v2.0.0",
+      "ref": "v2.1.0",
       "path": "templates/papertrade-farm"
     },
     {
