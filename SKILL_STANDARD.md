@@ -175,9 +175,11 @@ precheck may also report `held` rows, `"held":[{"key","title","valueUsd":num|nul
 
 **withdraw behaviour:** `--cash` cancels every open order and returns all free venue cash to the same sub-wallet on-chain. `--all` additionally market-closes every position first. It is idempotent and re-runnable, and it never sends to any address but the same sub-wallet.
 
+**Closing at a fair price (`--all`).** A position is closed when its close price is within 10% of its fair value, or costs at most $1 more than fair value for the whole position; the order carries that bound, so a book that moves cannot fill it worse. Prices are per unit, times the position's size. The close price is the side of the book the close trades against (a short buys back at the best ask, a long sells at the best bid), and that side must hold the whole size. Fair value is the venue's own mark price where it publishes one, otherwise the midpoint of the best bid and best ask; with one side of the book empty there is no fair value. A position the rule does not close is `kept` with reason `price_too_far` or `no_counterparty`, and the Butler's next teardown pass tries again. A position that cannot be closed at all before it settles (an expired option awaiting settlement) is `kept` with `position_kept`. The entry price never decides a close. The thresholds are the same for every skill.
+
 **withdraw output:**
 
-`{"venue","mode":"all"|"cash","moved":[{key,title,valueUsd,txHash|null}],"pending":[{key,title,valueUsd,approvalId|null}],"kept":[{key,title,valueUsd,"reason":"position_kept"|"not_closable"|"close_failed"|"below_minimum"|"refused"|"unreadable"}]}`
+`{"venue","mode":"all"|"cash","moved":[{key,title,valueUsd,txHash|null}],"pending":[{key,title,valueUsd,approvalId|null}],"kept":[{key,title,valueUsd,"reason":"position_kept"|"not_closable"|"close_failed"|"price_too_far"|"no_counterparty"|"below_minimum"|"refused"|"unreadable"}]}`
 
 ### Optional: `templates`
 
