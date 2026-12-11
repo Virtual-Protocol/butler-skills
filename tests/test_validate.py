@@ -2216,6 +2216,15 @@ def test_portfolio_output_rejects_malformed_move(mutate, needle):
     assert any(needle in e for e in errors), errors
 
 
+def test_portfolio_output_accepts_a_delivered_in_move_excluded_from_the_sum():
+    delivered = _good_move(id="in:1", dir="in", usd=25, tradeId="t-9")
+    pending = _good_move(id="in:2", dir="in", usd=3)
+    del pending["deliveredAt"]
+    assert _moves_errors([delivered], in_transit=0) == []
+    assert _moves_errors([delivered, pending], in_transit=3) == []
+    assert any("without deliveredAt" in e for e in _moves_errors([delivered, pending], in_transit=28))
+
+
 def test_portfolio_output_rejects_bad_move_collections():
     assert any("duplicate id" in e for e in _moves_errors([_good_move(), _good_move()]))
     many = [_good_move(id=f"m{i}", usd=0) for i in range(51)]

@@ -302,7 +302,7 @@ A move is `{id, dir, usd, startedAt, deliveredAt?, maxFeeUsd?, wallet?, venue?, 
 
 Author rules:
 1. List every unfinished movement exactly once, and never also in `freeUsd` or in a position. `inTransitUsd` equals the sum of `usd` over the moves without `deliveredAt` (delivered moves stay listed under rule 3 but are not in transit), kept for older servers; `validate.py` rejects a difference above 0.01. Several moves, both directions, several chains and tokens are allowed.
-2. `in`: list it from the moment it is known, with `tradeId` when you ran `acp trade`; money the skill sends from this wallet without `acp trade` is listed from the send, with `wallet`. Keep it until the venue credits it.
+2. `in`: list it from the moment it is known, with `tradeId` when you ran `acp trade`; money the skill sends from this wallet without `acp trade` is listed from the send, with `wallet`. Keep listing it until the venue credits it; then set `deliveredAt` (the credit time) and keep listing it for up to 30 minutes. While delivered it is in `freeUsd` or positions and not in `inTransitUsd`. A deposit credited before the skill first saw it pending is still listed as a delivered `in` move (with `tradeId` when known) for those 30 minutes.
 3. `out`: list it from the venue's debit until it lands in the wallet; then set `deliveredAt` and keep listing it for up to 30 minutes.
 4. Give `wallet` when it lands in this wallet, `venue` when it lands in another venue account of this wallet, and neither when it leaves the wallet's scope.
 5. An instant transfer inside the same account (spot to perp) is not a move.
