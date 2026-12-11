@@ -2047,10 +2047,19 @@ def _check_close_out(close_out, errors: list[str]) -> None:
         "held": (True, lambda v: isinstance(v, list), "an array"),
         "holdUntil": (True, _opt(_is_iso), "an ISO-8601 timestamp with offset or null"),
         "steps": (False, lambda v: isinstance(v, list), "an array"),
+        "landing": (False, lambda v: isinstance(v, dict), "an object"),
     }, errors)
     if not isinstance(close_out, dict):
         return
     _check_close_out_steps(close_out.get("steps"), "closeOut.steps", errors)
+    if isinstance(close_out.get("landing"), dict):
+        _check_fields(close_out["landing"], "closeOut.landing", {
+            "chainId": (True, lambda v: isinstance(v, int) and not isinstance(v, bool) and v > 0,
+                        "a positive whole number"),
+            "token": (True, lambda v: isinstance(v, str) and bool(re.fullmatch(r"0x[0-9a-fA-F]{40}", v)),
+                      "a 0x address"),
+            "balance": (True, _nonneg, "a number from 0 to 1e15"),
+        }, errors)
     row_specs = {
         "positions": {
             "key": (True, _str(120), "a non-empty string of at most 120 characters"),

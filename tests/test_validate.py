@@ -2142,6 +2142,17 @@ def test_portfolio_output_rejects_bad_close_out():
     assert any("closeOut" in e for e in validate.check_portfolio_output({**_good_portfolio_envelope(), "closeOut": "x"}))
 
 
+def test_portfolio_output_checks_close_out_landing():
+    landing = {"chainId": 1, "token": "0xA0b86991c6218b36c1d19D4a2e9Eb0cE3606eB48", "balance": 10.3}
+    env = _good_portfolio_envelope()
+    env["closeOut"] = {**_good_close_out(), "inTransitUsd": 150.83, "landing": landing}
+    assert validate.check_portfolio_output(env) == []
+    for bad in ("x", {**landing, "chainId": 0}, {**landing, "token": "usdc"},
+                {**landing, "balance": -1}, {**landing, "extra": 1}, {"chainId": 1, "token": landing["token"]}):
+        env["closeOut"]["landing"] = bad
+        assert any("landing" in e for e in validate.check_portfolio_output(env)), bad
+
+
 def _good_steps():
     return [
         {"key": "cancel_orders", "label": "Cancel open orders", "state": "done", "count": 2},
