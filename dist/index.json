@@ -1,6 +1,6 @@
 {
   "schemaVersion": 3,
-  "generatedAt": "2026-12-11T13:17:54Z",
+  "generatedAt": "2026-12-11T15:51:59Z",
   "templates": [
     {
       "name": "copytrade",
@@ -105,7 +105,7 @@
     },
     {
       "name": "derive-order-manager",
-      "version": "0.2.1",
+      "version": "0.2.2",
       "description": "Work one Derive options order from its own wallet for a better price than filling at once: take a maker who saves half the spread, rest at the mark, never past the worst price agreed.",
       "keywords": [
         "better price",
@@ -129,8 +129,8 @@
       ],
       "source": {
         "repo": "Virtual-Protocol/butler-skill-derive-xyz",
-        "ref": "v0.2.1-copy-test.2",
-        "commit": "2684493f72423c50d23622da2ad79c709c4ce7bf",
+        "ref": "v0.2.2-copy-test.1",
+        "commit": "b4cc22d586ccb494a8ec522904de07b5f2d92f0d",
         "path": "templates/derive-order-manager"
       },
       "files": [
@@ -153,7 +153,7 @@
     },
     {
       "name": "derive-put-delivery",
-      "version": "0.2.1",
+      "version": "0.2.2",
       "description": "Watch one sold Derive put to expiry and, if it is assigned, buy the asset it agreed to buy.",
       "keywords": [
         "assigned",
@@ -176,8 +176,8 @@
       ],
       "source": {
         "repo": "Virtual-Protocol/butler-skill-derive-xyz",
-        "ref": "v0.2.1-copy-test.2",
-        "commit": "2684493f72423c50d23622da2ad79c709c4ce7bf",
+        "ref": "v0.2.2-copy-test.1",
+        "commit": "b4cc22d586ccb494a8ec522904de07b5f2d92f0d",
         "path": "templates/derive-put-delivery"
       },
       "files": [
@@ -1306,7 +1306,7 @@
     },
     {
       "name": "derive-xyz",
-      "version": "0.2.1",
+      "version": "0.2.2",
       "description": "Options on Derive (derive.xyz), only when the owner names Derive - sell a put for income, buy a call or put, close early, deposit, check, withdraw. No venue named is not this.",
       "keywords": [
         "derive",
@@ -1404,13 +1404,13 @@
       },
       "source": {
         "repo": "Virtual-Protocol/butler-skill-derive-xyz",
-        "ref": "v0.2.1-copy-test.2",
-        "commit": "2684493f72423c50d23622da2ad79c709c4ce7bf"
+        "ref": "v0.2.2-copy-test.1",
+        "commit": "b4cc22d586ccb494a8ec522904de07b5f2d92f0d"
       },
       "files": [
         {
           "path": "SKILL.md",
-          "sha256": "de559fb0ae9447c0d5753a78297c359b440827d2bad196d5de97d9ac74650b49",
+          "sha256": "990ffb51b79a8864e89ef36391d6cd5c201ba69bb5b9ca0592f52cd48c1fafb0",
           "bytes": 13241
         },
         {
@@ -1425,8 +1425,8 @@
         },
         {
           "path": "references/duty.md",
-          "sha256": "b7278f0fbbcc184144a3c3a15b6fd8386737eda44830a20bfc76f306a4930111",
-          "bytes": 41236
+          "sha256": "782383b90198e67bb64de9497703dd3f3fee5a57b8664a2b31de65e4a9ca31ed",
+          "bytes": 41697
         },
         {
           "path": "references/helper.md",
@@ -1465,13 +1465,13 @@
         },
         {
           "path": "scripts/derive.py",
-          "sha256": "69fb494c3fcd5420c22738148d146da745b83ab453637823f4e4aa0dd33499f0",
-          "bytes": 176470
+          "sha256": "5b1cd6754e9a7730748056b17c749aec4d81d3ab1d5f87221ad3035a72c448fd",
+          "bytes": 178705
         },
         {
           "path": "scripts/duty_program.py",
-          "sha256": "4bffb4367d32d134e382a6ad8be5b18a5657cc603ddbc5abb17af08cb3dc9789",
-          "bytes": 31161
+          "sha256": "02de9d48db052a8836d3f15b9111c6a4ac4d032b21cdde43b86eaa53b7c21454",
+          "bytes": 31919
         },
         {
           "path": "scripts/make_duty.py",
@@ -1510,8 +1510,8 @@
         },
         {
           "path": "scripts/venue.py",
-          "sha256": "b72e56f353c6d267fc30bb8a2aa2d416a17bebaf0e6d8b1b61e2939b42f53d4f",
-          "bytes": 36934
+          "sha256": "38779c7ecfb6949980784c6e714bdfd34c51161201f833aafdaa079737d83a34",
+          "bytes": 36939
         },
         {
           "path": "scripts/verifier_key.py",
