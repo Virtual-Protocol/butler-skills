@@ -297,7 +297,7 @@ A move is `{id, dir, usd, startedAt, deliveredAt?, maxFeeUsd?, wallet?, venue?, 
 - `id`: stable across readings, at most 80 characters from `A-Za-z0-9:_.-`; `dir`: `in` (into the venue) or `out` (out of the venue).
 - `usd`: the amount still on its way, net of known fees, at least 0. `startedAt`, `deliveredAt`: ISO-8601 with offset, and `deliveredAt` is never earlier than `startedAt`. `maxFeeUsd`: the most the move may lose to fees.
 - `wallet`: `{chainId, token, balance, at, amount?}` when the other end is this wallet. `token` is a 0x address (EVM) or a base58 mint (Solana, 32 to 44 characters); `balance` is the wallet's balance of that token in token units, read before the money touched it; `at` is when it was read.
-- `venue`: the id of another venue account of this wallet when that is the other end (the same id format as a venue `id`: lowercase letters, digits and hyphens, starting with a letter, at most 40 characters). `tradeId`: the acp trade id when the money moved with `acp trade`. `txHash`: the transaction, when there is one (at most 120 characters).
+- `venue`: the id of another venue account of this wallet when that is the other end (the same id format as a venue `id`: lowercase letters and digits in parts joined by single hyphens, at most 32 characters). `tradeId`: the acp trade id when the money moved with `acp trade`. `txHash`: the transaction, when there is one (at most 120 characters).
 - At most 50 moves. `depositTo` is at most 10 `{chainId, address}` pairs (0x address or base58, 32 to 44 characters).
 
 Author rules:
