@@ -1,0 +1,149 @@
+{
+  "id": "dca",
+  "version": 16,
+  "description": "Buy a fixed dollar amount of one token or tokenized stock on a schedule, optionally stopping after a set number of buys.",
+  "keywords": [
+    "dca",
+    "average",
+    "averaging",
+    "schedule",
+    "recurring",
+    "buy",
+    "daily",
+    "weekly",
+    "stock",
+    "times",
+    "repeat",
+    "count"
+  ],
+  "triggers": [
+    "timer"
+  ],
+  "supersedes": [
+    "dca@1",
+    "dca@2",
+    "dca@3",
+    "dca@4",
+    "dca@5",
+    "dca@6",
+    "dca@7",
+    "dca@8",
+    "dca@9",
+    "dca@10",
+    "dca@11",
+    "dca@12",
+    "dca@13",
+    "dca@14",
+    "dca@15"
+  ],
+  "keys": [
+    "buy:<duty>:slot:<slot>"
+  ],
+  "params": {
+    "type": "object",
+    "additionalProperties": false,
+    "required": [
+      "TOKEN",
+      "SIZE_USD"
+    ],
+    "properties": {
+      "TOKEN": {
+        "type": "string",
+        "minLength": 1,
+        "maxLength": 44,
+        "description": "the token as the owner named it: a ticker (VIRTUAL, ETH, TSLA) or the address they gave. The title shows it. A crypto ticker also needs ADDRESS and CHAIN_ID, and ETH needs CHAIN_ID. If the owner named no chain and gave no address, ask them to pick on a card listing each token-search match by name, chain and address, plus a tile to paste their own — even with one match, because token-search leaves unverified tokens out. A tokenized stock is its ticker alone"
+      },
+      "ADDRESS": {
+        "type": "string",
+        "minLength": 32,
+        "maxLength": 44,
+        "description": "the contract address of a crypto TOKEN named by ticker, on CHAIN_ID (a Solana mint verbatim). Not set for an address TOKEN, for ETH, BNB or SOL, or for a tokenized stock"
+      },
+      "CHAIN_ID": {
+        "type": "integer",
+        "description": "the chain of a crypto token or coin, as a numeric id: Base 8453, Ethereum 1, BSC 56, Arbitrum 42161, Robinhood 4663, Solana 1151111081099710. A tokenized stock takes none — the rail buys it on the venue that returns the most shares"
+      },
+      "SIZING": {
+        "const": "fixed",
+        "default": "fixed",
+        "description": "dollar-cost averaging is fixed-size by definition"
+      },
+      "SIZE_USD": {
+        "type": "number",
+        "minimum": 2,
+        "description": "dollars per buy. A tokenized stock also has its own buy floor, per ticker: read it with bevo-read stock-min <TICKER> and tell the owner its minUsd before filing when SIZE_USD is under it — a fire under the floor buys nothing"
+      },
+      "BUYS": {
+        "type": "integer",
+        "minimum": 1,
+        "maximum": 1000,
+        "description": "how many buys, then the duty finishes itself — for 'every 10 min for 2 hours' that is 12. Only buys that executed count; a declined or failed buy uses up its turn, but one the wallet can't pay for waits for a top-up, and one whose answer was lost is asked again under the same buy, never bought twice. Leave unset to buy until the owner pauses it. The timer must fire at least BUYS times, so set the interval and BUYS together"
+      },
+      "RUN": {
+        "type": "string",
+        "minLength": 1,
+        "maxLength": 40,
+        "description": "set to a new value (e.g. the time of the ask) each time the owner asks to run it again with the same settings: the count starts fresh. Changing any other setting also starts a fresh count"
+      }
+    }
+  },
+  "status": {
+    "starting": "First buy {next}",
+    "bought": {
+      "last": "Bought ${SIZE_USD}",
+      "next": "next buy {next}"
+    },
+    "placed": {
+      "last": "Buy placed, executing",
+      "next": "next buy {next}"
+    },
+    "progress": {
+      "last": "Bought {n} of {total}",
+      "next": "next buy {next}"
+    },
+    "approval": {
+      "last": "Buy awaits your approval",
+      "next": "next buy {next}"
+    },
+    "approval_count": "Bought {n} of {total} · a buy awaits approval",
+    "skipped": {
+      "last": "Last buy skipped",
+      "next": "next buy {next}"
+    },
+    "failed": {
+      "last": "Last buy failed",
+      "next": "next buy {next}"
+    },
+    "unclear": {
+      "last": "No clear answer yet",
+      "next": "next buy {next}"
+    },
+    "waiting_card": "Waiting for you to set what it can spend",
+    "waiting_topup": "Waiting for a top-up to buy ${SIZE_USD}",
+    "paused": "Paused: confirm the token and chain"
+  },
+  "notes": {
+    "executed": {
+      "text": "Buy {token} — executed",
+      "kind": "progress"
+    },
+    "asked": {
+      "text": "Buy {token} — waiting for your approval",
+      "kind": "progress"
+    },
+    "placed": {
+      "text": "Buy {token} — placed, executing",
+      "kind": "progress"
+    },
+    "bought": {
+      "text": "Bought {n} of {total}: ${SIZE_USD} {token}",
+      "kind": "progress"
+    },
+    "refused": "Buy {token} refused · {why} · nothing was bought; that turn is used up",
+    "unconfirmed": "Buy {token} — no clear answer; counted as unconfirmed, check Activity",
+    "unanswered": "Buy {token} — no clear answer from the server; the same buy is asked again next run, never bought twice",
+    "dropped": "A buy of {token} was declined or failed — nothing was bought; that turn is used up",
+    "paused": "Buys nothing until its token and chain are confirmed: {problem}",
+    "finished": "{bought} of {total} buys of ${SIZE_USD} {token} went through · {skipped} declined or failed · {unsure} unconfirmed, check Activity"
+  }
+}

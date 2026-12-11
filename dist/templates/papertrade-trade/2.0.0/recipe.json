@@ -1,0 +1,164 @@
+{
+  "id": "papertrade-trade",
+  "description": "Trade one Papertrade market from the duty's own wallet: open now or once the price passes a level, close at a target, a stop or after a set time, and repeat up to a set number of trades.",
+  "keywords": [
+    "papertrade",
+    "papertrade.xyz",
+    "papertrade trade",
+    "long",
+    "short",
+    "buy the dip",
+    "buy below",
+    "sell above",
+    "entry price",
+    "take profit",
+    "stop loss",
+    "close at",
+    "close after",
+    "repeat",
+    "trades",
+    "1000x",
+    "perp"
+  ],
+  "triggers": [
+    "timer"
+  ],
+  "keys": [
+    "pt:<duty>:setup:0:<wallet>:deposit:<n>",
+    "pt:<duty>:setup:0:<wallet>:register:<n>",
+    "pt:<duty>:open:<n>",
+    "pt:<duty>:close:<n>"
+  ],
+  "params": {
+    "type": "object",
+    "additionalProperties": false,
+    "required": [
+      "PAPERTRADE_SCRIPTS",
+      "MARKET",
+      "SIDE",
+      "MARGIN_USD",
+      "LEVERAGE"
+    ],
+    "properties": {
+      "PAPERTRADE_SCRIPTS": {
+        "type": "string",
+        "minLength": 1,
+        "description": "Full path of the papertrade-xyz skill's scripts folder: what echo \"${BEVO_SKILLS_DIR:-$HOME/skills}/papertrade-xyz/scripts\" prints in the chat that files the duty."
+      },
+      "MARKET": {
+        "type": "string",
+        "minLength": 1,
+        "description": "A Papertrade market symbol from `markets`, e.g. BTC or ETH."
+      },
+      "SIDE": {
+        "enum": [
+          "long",
+          "short"
+        ],
+        "description": "long or short."
+      },
+      "MARGIN_USD": {
+        "type": "number",
+        "minimum": 10,
+        "description": "The owner's own USD in each trade."
+      },
+      "LEVERAGE": {
+        "type": "integer",
+        "minimum": 1,
+        "maximum": 1000,
+        "description": "Whole number; the position is MARGIN_USD times this."
+      },
+      "ENTRY": {
+        "enum": [
+          "now",
+          "below",
+          "above"
+        ],
+        "default": "now",
+        "description": "now opens at once; below waits for the price to be at or under ENTRY_PRICE, above at or over it."
+      },
+      "ENTRY_PRICE": {
+        "type": "number",
+        "description": "With ENTRY below or above: the price to wait for.",
+        "minimum": 0.01
+      },
+      "TAKE_PROFIT_PCT": {
+        "type": "number",
+        "description": "Close once the result before fees is up this percent of the margin.",
+        "minimum": 0.01
+      },
+      "STOP_LOSS_PCT": {
+        "type": "number",
+        "description": "Close once the result before fees is down this percent of the margin.",
+        "minimum": 0.01
+      },
+      "CLOSE_AFTER_HOURS": {
+        "type": "number",
+        "description": "Close a trade still open after this many hours.",
+        "minimum": 0.01
+      },
+      "MAX_TRADES": {
+        "type": "integer",
+        "minimum": 1,
+        "default": 1,
+        "description": "How many trades in all, one at a time."
+      },
+      "DEPOSIT_USD": {
+        "type": "number",
+        "minimum": 10,
+        "description": "Optional: USDC to move from the duty wallet into Papertrade once at the start; the margin plus the bridge's and Papertrade's fees by default."
+      }
+    }
+  },
+  "status": {
+    "starting": "Setting up Papertrade · next check {next}",
+    "waiting_funds": "Waiting for funds · next check {next}",
+    "depositing": "Deposit to Papertrade sent · check {next}",
+    "deposit_card": "Deposit to Papertrade awaits your approval",
+    "crediting": "Deposit landing · check {next}",
+    "registering": "Registering Papertrade key · check {next}",
+    "waiting_entry": "{MARKET} {price} · waiting {ENTRY} {ENTRY_PRICE}",
+    "opening": "Opening {MARKET} {SIDE} · check {next}",
+    "holding": "At {pct}% of margin · check {next}",
+    "closing": "Closing {MARKET} · check {next}",
+    "retrying": "{MARKET} not opened · next try {next}",
+    "unclear": "Checking Papertrade · next check {next}"
+  },
+  "notes": {
+    "main_wallet": "This duty trades your own Papertrade account from your main wallet",
+    "deposited": {
+      "text": "Sent ${amount} USDC to Papertrade · it lands within a few minutes",
+      "kind": "progress"
+    },
+    "opened": {
+      "text": "Trade {trade}: opened {SIDE} {MARKET} at ${price} · a ${position} position with ${MARGIN_USD} of your money · wiped out at a {wiped}% move against it",
+      "push": "Papertrade position opened",
+      "kind": "progress"
+    },
+    "closed_one": {
+      "text": "Trade {trade} closed · ${pnl} after fees · {left} more to go",
+      "kind": "progress"
+    },
+    "wiped_one": {
+      "text": "Trade {trade} was wiped out · ${pnl} · {left} more to go",
+      "push": "Papertrade position wiped out"
+    },
+    "closed": {
+      "text": "Done after {trades} trade(s) · the last closed at ${pnl}, ${total} in all · delete this duty to bring the money home",
+      "push": "Papertrade trades done"
+    },
+    "closed_main": {
+      "text": "Done after {trades} trade(s) · the last closed at ${pnl}, ${total} in all · the cash stays in your Papertrade account",
+      "push": "Papertrade trades done"
+    },
+    "short": "Papertrade has ${available} available; a trade needs ${MARGIN_USD} · nothing more was opened · delete this duty to bring the money home",
+    "not_started": "The duty could not start on Papertrade · {why} · nothing was opened",
+    "open_failed": "Papertrade would not take the open · {why} · nothing was opened",
+    "needs_auto": "This duty's wallet does not sign by itself, so it cannot trade on Papertrade · file it again with auto-execute",
+    "key_hold": {
+      "text": "Papertrade no longer takes this duty's session key, and it is being registered again · nothing opens or closes until then",
+      "push": "Papertrade duty on hold"
+    },
+    "bad_settings": "This duty cannot run: {why}"
+  }
+}

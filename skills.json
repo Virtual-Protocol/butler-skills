@@ -17,6 +17,11 @@
       "ref": "v0.2.35"
     },
     {
+      "name": "derive-xyz",
+      "repo": "https://github.com/Virtual-Protocol/butler-skill-derive-xyz",
+      "ref": "v0.2.0-copy-test.1"
+    },
+    {
       "name": "ondoperps-xyz",
       "repo": "https://github.com/Virtual-Protocol/butler-skill-ondoperps-xyz",
       "ref": "v0.1.0"

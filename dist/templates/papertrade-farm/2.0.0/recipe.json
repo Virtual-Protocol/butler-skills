@@ -1,0 +1,155 @@
+{
+  "id": "papertrade-farm",
+  "description": "Farm PAPER on Papertrade: hold a long and a short, close both on a set move, repeat until a loss budget is spent. Runs on the main wallet when Butler signs for it, so PAPER lands there.",
+  "keywords": [
+    "papertrade",
+    "paper",
+    "farm",
+    "farm paper",
+    "papertrade farm",
+    "mint paper"
+  ],
+  "triggers": [
+    "timer"
+  ],
+  "supersedes": [
+    "papertrade-farm@1"
+  ],
+  "keys": [
+    "pf:<duty>:setup:0:<wallet>:deposit:<n>",
+    "pf:<duty>:setup:0:<wallet>:register:<n>",
+    "pf:<duty>:open:<n>",
+    "pf:<duty>:close:<n>",
+    "pf:<duty>:stake:<n>"
+  ],
+  "params": {
+    "type": "object",
+    "additionalProperties": false,
+    "required": [
+      "PAPERTRADE_SCRIPTS",
+      "MARKET",
+      "MARGIN_USD",
+      "LEVERAGE",
+      "MOVE_PCT",
+      "BUDGET_USD"
+    ],
+    "properties": {
+      "PAPERTRADE_SCRIPTS": {
+        "type": "string",
+        "minLength": 1,
+        "description": "Full path of the papertrade-xyz skill's scripts folder: what echo \"${BEVO_SKILLS_DIR:-$HOME/skills}/papertrade-xyz/scripts\" prints in the chat that files the duty."
+      },
+      "MARKET": {
+        "enum": [
+          "BTC",
+          "ETH"
+        ],
+        "description": "The market both legs open on."
+      },
+      "MARGIN_USD": {
+        "type": "number",
+        "minimum": 10,
+        "description": "USD of margin per leg; a cycle holds twice this."
+      },
+      "LEVERAGE": {
+        "type": "integer",
+        "minimum": 1,
+        "maximum": 1000,
+        "description": "Leverage of each leg."
+      },
+      "MOVE_PCT": {
+        "type": "number",
+        "minimum": 0.05,
+        "maximum": 10,
+        "description": "Price move in percent, either way from the legs' average entry, that closes both legs."
+      },
+      "BUDGET_USD": {
+        "type": "number",
+        "minimum": 0.01,
+        "description": "USD the closed cycles may lose in all before the farm stops."
+      },
+      "DEPOSIT_USD": {
+        "type": "number",
+        "minimum": 5,
+        "description": "Optional: USDC to move from the duty wallet into Papertrade once at the start; two legs' margin plus the budget by default."
+      },
+      "AUTO_STAKE": {
+        "type": "boolean",
+        "default": false,
+        "description": "true stakes the wallet's PAPER after each cycle once it reaches Papertrade's minimum stake."
+      },
+      "STOP": {
+        "type": "boolean",
+        "default": false,
+        "description": "true stops the farm: it closes every leg it opened, then ends. Set it with a settings update; never pause the duty, which leaves its legs open."
+      }
+    }
+  },
+  "status": {
+    "starting": "Setting up Papertrade · next check {next}",
+    "waiting_funds": "Waiting for funds · next check {next}",
+    "depositing": "Deposit to Papertrade sent · check {next}",
+    "deposit_card": "Deposit to Papertrade awaits your approval",
+    "crediting": "Deposit landing · check {next}",
+    "registering": "Registering Papertrade key · check {next}",
+    "opening": "Cycle {cycle} · {paper} PAPER · check {next}",
+    "open": "Moved {moved}% of {MOVE_PCT}% · check {next}",
+    "waiting": "Papertrade {side} full · retry {next}",
+    "stopping": "Closing the farm's legs · check {next}",
+    "unclear": "Checking Papertrade · next check {next}"
+  },
+  "notes": {
+    "main_wallet": "This farm trades your own Papertrade account from your main wallet",
+    "deposited": {
+      "text": "Sent ${amount} USDC to Papertrade · it lands within a few minutes",
+      "kind": "progress"
+    },
+    "needs_auto": "This farm's wallet does not sign by itself, so it cannot run on Papertrade · file it again with auto-execute",
+    "not_started": "The farm could not start on Papertrade · {why} · nothing was opened",
+    "bad_settings": "This farm cannot run: {why}",
+    "key_hold": {
+      "text": "Papertrade no longer takes this farm's session key, and it is being registered again · the farm is on hold until then",
+      "push": "Farm on hold"
+    },
+    "close_refused": {
+      "text": "Papertrade has refused to close your farm's {MARKET} legs ({ids}) five times · I keep trying every minute; you can also close them in the Papertrade app",
+      "push": "Farm legs still open"
+    },
+    "cycle_closed": {
+      "text": "Cycle {cycle} closed · ${pnl} · {paper} PAPER minted",
+      "kind": "progress"
+    },
+    "cycle_wiped": {
+      "text": "Cycle {cycle} closed · ${pnl} · {paper} PAPER minted · a leg was wiped out",
+      "kind": "progress"
+    },
+    "full": {
+      "text": "Papertrade is full on {MARKET} {side} right now, so your farm is waiting · it starts the next cycle by itself once both sides have room",
+      "push": "Farm waiting for room"
+    },
+    "stopped_asked": {
+      "text": "Farm stopped as you asked · {cycles} cycles · {paper} PAPER minted · ${spent} of your ${BUDGET_USD} budget spent",
+      "push": "Farm stopped"
+    },
+    "stopped_spike": {
+      "text": "Farm stopped: {MARKET} moved 1% or more inside a minute (safety stop) · {cycles} cycles · {paper} PAPER minted · ${spent} of your ${BUDGET_USD} budget spent",
+      "push": "Farm stopped"
+    },
+    "stopped_partial": {
+      "text": "Farm stopped: Papertrade opened only part of a cycle three times in a row · {cycles} cycles · {paper} PAPER minted · ${spent} of your ${BUDGET_USD} budget spent",
+      "push": "Farm stopped"
+    },
+    "stopped_budget": {
+      "text": "Farm done: ${spent} of your ${BUDGET_USD} budget is spent · {cycles} cycles · {paper} PAPER minted",
+      "push": "Farm done"
+    },
+    "stopped_funds": {
+      "text": "Farm done: less than a cycle's two legs of margin is left · {cycles} cycles · {paper} PAPER minted · ${spent} of your ${BUDGET_USD} budget spent",
+      "push": "Farm done"
+    },
+    "staked": {
+      "text": "Staked {amount} PAPER on Papertrade · {total} staked in all",
+      "kind": "progress"
+    }
+  }
+}
