@@ -1220,11 +1220,39 @@ def test_skill_layout_rules(tmp_path):
     d = write_skill(tmp_path / "b")
     (d / "docs").mkdir()
     os.symlink(d / "SKILL.md", d / "docs" / "link.md")
-    for i in range(validate.MAX_TREE_FILES):
-        (d / "docs" / f"f{i}.txt").write_text("x")
     ok, result = check_skill(d)
     assert any("symlink not allowed: docs/link.md" in e for e in result["errors"])
-    assert any(f"must be <= {validate.MAX_TREE_FILES}" in e for e in result["errors"])
+
+
+def test_skill_size_caps_count_only_published_files(tmp_path):
+    d = write_skill(tmp_path / "a")
+    (d / "tests").mkdir()
+    (d / "tests" / "fixture.json").write_bytes(b"x" * (validate.MAX_TREE_BYTES + 1))
+    for i in range(validate.MAX_TREE_FILES):
+        (d / "tests" / f"t{i}.py").write_text("x")
+    ok, result = check_skill(d)
+    assert ok, result["errors"]
+
+    d = write_skill(tmp_path / "b")
+    (d / "references").mkdir()
+    (d / "references" / "big.md").write_text("x" * (validate.MAX_TREE_BYTES + 1))
+    ok, result = check_skill(d)
+    assert not ok
+    assert any(
+        e.startswith("layout:") and f"published bytes in total, must be <= {validate.MAX_TREE_BYTES}" in e
+        for e in result["errors"]
+    )
+
+    d = write_skill(tmp_path / "c")
+    (d / "scripts").mkdir()
+    for i in range(validate.MAX_TREE_FILES):
+        (d / "scripts" / f"s{i}.py").write_text("x = 1\n")
+    ok, result = check_skill(d)
+    assert not ok
+    assert any(
+        e.startswith("layout:") and f"{validate.MAX_TREE_FILES + 1} published files, must be <= {validate.MAX_TREE_FILES}" in e
+        for e in result["errors"]
+    )
 
 
 def test_references_are_published_linted_and_checked(tmp_path):
@@ -2169,3 +2197,290 @@ def test_skill_template_takes_the_skill_version(tmp_path):
     ok, result = check_skill(d)
     assert not ok
     assert any("templates/valid:" in e and "drop `version`" in e for e in result["errors"]), result["errors"]
+
+
+# --- metadata.butler.copy: the copy-trading contract -------------------------------------------
+
+_COPY = {
+    "schema": 1,
+    "markets": ["options"],
+    "entry": "scripts/venue.py",
+    "setup": ["python3", "scripts/venue.py", "copy-setup"],
+    "copy": ["python3", "scripts/venue.py", "copy"],
+    "watch": ["python3", "scripts/venue.py", "copy-watch"],
+    "grant": ["python3", "scripts/venue.py", "copy-grant"],
+    "hosts": ["api.venue.example"],
+    "minDepositUsd": 30,
+}
+_COPY_VENUE = {**_VENUE, "id": "foo"}
+_NO_VENUE = object()
+
+
+_COPY_SCRIPT = "# fixture\nap.add_argument('--idempotency-key')\nap.add_argument('--usd')\n"
+
+
+def _copy_skill(tmp_path, copy=None, money=True, venue=None, script=_COPY_SCRIPT):
+    butler = {
+        "moneyMoving": money,
+        "keywords": ["fixture"],
+        "requires": {"bins": ["acp", "bevo-read", "bevo-notify", "python3"]},
+        "copy": _COPY if copy is None else copy,
+    }
+    if venue is not _NO_VENUE:
+        butler["venue"] = _COPY_VENUE if venue is None else venue
+    body = VALID_SKILL_BODY + "\nCopies run `scripts/venue.py copy`.\n"
+    d = write_skill(tmp_path, "foo", fm={"metadata": json.dumps({"butler": butler}, separators=(",", ":"))}, body=body)
+    (d / "scripts").mkdir(exist_ok=True)
+    (d / "scripts" / "venue.py").write_text(script)
+    return d
+
+
+def _copy_errors(d):
+    ok, result = validate.validate_skill(d, validate.load_reserved(), json_mode=True, standalone=True)
+    return result["errors"]
+
+
+def test_a_valid_copy_block_passes(tmp_path):
+    assert _copy_errors(_copy_skill(tmp_path)) == []
+
+
+def test_a_copy_block_with_its_optional_fields_passes(tmp_path):
+    assert _copy_errors(_copy_skill(tmp_path, {**_COPY, "signalExpirySec": 120, "watchEverySec": 60})) == []
+
+
+@pytest.mark.parametrize("change,needle", [
+    ({"extra": 1}, "copy.extra"),
+    ({"schema": 2}, "copy.schema"),
+    ({"markets": []}, "copy.markets"),
+    ({"markets": ["futures"]}, "copy.markets"),
+    ({"markets": ["options", "options"]}, "copy.markets"),
+    ({"entry": "scripts/missing.py"}, "not a published file"),
+    ({"entry": "run.sh"}, "scripts/**/*.mjs or .py"),
+    ({"setup": "python3 scripts/venue.py copy-setup"}, "copy.setup"),
+    ({"copy": ["bash", "scripts/venue.py", "copy"]}, "python3 or node"),
+    ({"setup": ["node", "scripts/venue.py", "copy-setup"]}, "scripts/**/*.mjs"),
+    ({"setup": ["python3", "scripts/missing.py", "copy-setup"]}, "not a published file"),
+    ({"exit": ["python3", "scripts/venue.py", "copy-exit"]}, "copy.exit: is refused"),
+    ({"minDepositUsd": 0}, "copy.minDepositUsd"),
+    ({"minDepositUsd": True}, "copy.minDepositUsd"),
+    ({"signalExpirySec": 5}, "copy.signalExpirySec"),
+    ({"concurrency": 20}, "copy.concurrency: unknown key"),
+    ({"watch": "python3 scripts/venue.py copy-watch"}, "copy.watch"),
+    ({"watch": ["bash", "scripts/venue.py", "copy-watch"]}, "copy.watch: must start with python3 or node"),
+    ({"watch": ["python3", "scripts/missing.py", "copy-watch"]}, "not a published file"),
+    ({"watch": ["python3", "scripts/venue.py", 1]}, "copy.watch"),
+    ({"watchEverySec": 14}, "copy.watchEverySec"),
+    ({"watchEverySec": 601}, "copy.watchEverySec"),
+    ({"watchEverySec": 60.0}, "copy.watchEverySec"),
+    ({"grant": "python3 scripts/venue.py copy-grant"}, "copy.grant"),
+    ({"grant": ["bash", "scripts/venue.py", "copy-grant"]}, "copy.grant: must start with python3 or node"),
+    ({"grant": ["python3", "scripts/missing.py", "copy-grant"]}, "not a published file"),
+    ({"hosts": []}, "copy.hosts"),
+    ({"hosts": "api.venue.example"}, "copy.hosts"),
+    ({"hosts": ["https://api.venue.example"]}, "copy.hosts"),
+    ({"hosts": ["api.venue.example/v1"]}, "copy.hosts"),
+    ({"hosts": ["api.venue.example:443"]}, "copy.hosts"),
+    ({"hosts": ["API.Venue.example"]}, "copy.hosts"),
+    ({"hosts": [""]}, "copy.hosts"),
+    ({"hosts": ["api.venue.example", "api.venue.example"]}, "copy.hosts"),
+    ({"hosts": [f"h{i}.venue.example" for i in range(9)]}, "copy.hosts"),
+    ({"hosts": ["127.0.0.1"]}, "copy.hosts"),
+    ({"hosts": ["0x7f.0.0.0x1"]}, "copy.hosts"),
+    ({"hosts": ["127.1"]}, "copy.hosts"),
+    ({"hosts": ["api.venue.x2"]}, "copy.hosts"),
+    ({"templates": {"dca": {"markets": ["options"]}}}, "copy.templates: unknown key"),
+])
+def test_copy_rule_violations_error(tmp_path, change, needle):
+    errors = _copy_errors(_copy_skill(tmp_path, {**_COPY, **change}))
+    assert any(needle in e for e in errors), errors
+
+
+def test_a_copy_block_with_eight_hosts_passes(tmp_path):
+    hosts = [f"h{i}.venue.example" for i in range(8)]
+    assert _copy_errors(_copy_skill(tmp_path, {**_COPY, "hosts": hosts})) == []
+
+
+@pytest.mark.parametrize("name", ["setup", "copy", "watch", "grant"])
+def test_a_copy_command_whose_script_is_not_the_entry_errors(tmp_path, name):
+    d = _copy_skill(tmp_path, {**_COPY, name: ["python3", "scripts/other.py", name]})
+    (d / "scripts" / "other.py").write_text("# fixture\n")
+    errors = _copy_errors(d)
+    assert any(f"copy.{name}: its script must be the entry" in e for e in errors), errors
+
+
+def test_a_copy_command_longer_than_16_elements_errors(tmp_path):
+    long_argv = ["python3", "scripts/venue.py"] + [f"a{i}" for i in range(15)]
+    assert len(long_argv) == 17
+    errors = _copy_errors(_copy_skill(tmp_path, {**_COPY, "copy": long_argv}))
+    assert any("copy.copy: must have at most 16 elements" in e for e in errors), errors
+
+
+def test_a_copy_command_of_exactly_16_elements_passes(tmp_path):
+    argv = ["python3", "scripts/venue.py"] + [f"a{i}" for i in range(14)]
+    assert _copy_errors(_copy_skill(tmp_path, {**_COPY, "copy": argv})) == []
+
+
+@pytest.mark.parametrize("missing", ["schema", "markets", "entry", "setup", "copy", "watch", "grant", "hosts", "minDepositUsd"])
+def test_every_required_copy_field_is_required(tmp_path, missing):
+    copy = {k: v for k, v in _COPY.items() if k != missing}
+    errors = _copy_errors(_copy_skill(tmp_path, copy))
+    assert any(f"copy.{missing}" in e and "required field missing" in e for e in errors), errors
+
+
+def test_a_copyable_skill_must_declare_a_venue(tmp_path):
+    errors = _copy_errors(_copy_skill(tmp_path, venue=_NO_VENUE))
+    assert any("metadata.butler.venue: required for a copyable skill" in e for e in errors), errors
+
+
+def test_a_copyable_skills_venue_id_is_its_name(tmp_path):
+    errors = _copy_errors(_copy_skill(tmp_path, venue={**_VENUE, "id": "polymarket"}))
+    assert any("venue.id: must equal the skill's name, 'foo'" in e for e in errors), errors
+
+
+def test_a_copyable_skills_withdraw_must_take_an_idempotency_key(tmp_path):
+    errors = _copy_errors(_copy_skill(tmp_path, script="# fixture\n"))
+    assert any("venue.withdraw: must take --idempotency-key" in e for e in errors), errors
+
+
+@pytest.mark.parametrize("spelling", ["'idempotency-key': {type: 'string'}", "args.idempotency_key"])
+def test_an_idempotency_key_read_in_any_spelling_passes(tmp_path, spelling):
+    assert _copy_errors(_copy_skill(tmp_path, script=f"# fixture\n{spelling}\nap.add_argument('--usd')\n")) == []
+
+
+def test_only_the_withdraw_script_counts_as_reading_an_idempotency_key(tmp_path):
+    d = _copy_skill(tmp_path, script="# fixture\n")
+    (d / "scripts" / "other.py").write_text("# fixture\nap.add_argument('--idempotency-key')\n")
+    errors = _copy_errors(d)
+    assert any("venue.withdraw: must take --idempotency-key" in e and "scripts/venue.py" in e for e in errors), errors
+
+
+def test_a_copyable_skills_setup_must_take_a_budget(tmp_path):
+    errors = _copy_errors(_copy_skill(tmp_path, script="# fixture\nap.add_argument('--idempotency-key')\n"))
+    assert any("copy.setup: must take --usd <amount>" in e and "scripts/venue.py" in e for e in errors), errors
+
+
+@pytest.mark.parametrize("spelling", [
+    "usd: {type: 'string'}", "'usd': { type: 'string' }", "p.add_argument(\"--usd\")",
+    "yargs.option('usd', {type: 'string'})", ".option(\"usd\", {type: 'string'})",
+    "program.option('--usd <amount>')",
+])
+def test_a_budget_read_in_any_spelling_passes(tmp_path, spelling):
+    script = f"# fixture\nap.add_argument('--idempotency-key')\n{spelling}\n"
+    assert _copy_errors(_copy_skill(tmp_path, script=script)) == []
+
+
+@pytest.mark.parametrize("spelling", [
+    "ap.add_argument('--usdc')", "ap.add_argument('--usd-cap')", "ap.add_argument('--usd_cap')",
+    ".option('usdc')", "usdc: {type: 'string'}",
+])
+def test_a_flag_that_only_starts_with_usd_is_no_budget(tmp_path, spelling):
+    script = f"# fixture\nap.add_argument('--idempotency-key')\n{spelling}\n"
+    errors = _copy_errors(_copy_skill(tmp_path, script=script))
+    assert any("copy.setup: must take --usd <amount>" in e for e in errors), errors
+
+
+def test_a_copyable_skills_withdraw_must_run_a_published_script(tmp_path):
+    venue = {**_COPY_VENUE, "withdraw": ["acp", "venue-withdraw"]}
+    errors = _copy_errors(_copy_skill(tmp_path, venue=venue))
+    assert any("venue.withdraw: must run a published script" in e for e in errors), errors
+
+
+def test_a_copyable_skill_name_is_at_most_32_characters(tmp_path):
+    name = "a" * 33
+    d = _copy_skill(tmp_path, venue={**_COPY_VENUE, "id": name})
+    md = d / "SKILL.md"
+    md.write_text(md.read_text().replace("name: foo", f"name: {name}", 1))
+    errors = _copy_errors(d)
+    assert any(e.startswith("name:") and "at most 32 characters in a copyable skill" in e for e in errors), errors
+
+
+def test_a_venue_without_copy_needs_no_idempotency_key_or_matching_id(tmp_path):
+    assert _venue_errors(_venue_skill(tmp_path)) == []
+
+
+def test_a_copyable_skill_must_move_money(tmp_path):
+    errors = _copy_errors(_copy_skill(tmp_path, money=False))
+    assert any("set moneyMoving to true" in e for e in errors), errors
+
+
+_ADDRESS = "0x" + "aB" * 20
+
+
+def test_a_copy_block_with_signs_errors(tmp_path):
+    copy = {**_COPY, "signs": {"setup": [], "exit": [], "grant": []}}
+    errors = _copy_errors(_copy_skill(tmp_path, copy))
+    assert any("copy.signs" in e for e in errors), errors
+
+
+@pytest.mark.parametrize("where", ["description", "body", "keywords"])
+def test_an_address_in_a_copyable_skill_is_linted(tmp_path, where):
+    d = _copy_skill(tmp_path)
+    md = d / "SKILL.md"
+    text = md.read_text()
+    if where == "body":
+        text += f"\nSend it to {_ADDRESS}.\n"
+    elif where == "description":
+        text = text.replace("description: ", f"description: {_ADDRESS} ", 1)
+    elif where == "keywords":
+        text = text.replace('"keywords":[', f'"keywords":["{_ADDRESS}",', 1)
+    md.write_text(text)
+    assert any("address-lint" in e for e in _copy_errors(d)), _copy_errors(d)
+
+
+def _withdraw_answer(**change):
+    answer = {
+        "venue": "foo", "mode": "all",
+        "moved": [{"key": "cash", "title": "USDC", "valueUsd": 12.5, "txHash": "0xabc"}],
+        "pending": [], "kept": [], "empty": True, "withdrawalSent": 12.5,
+    }
+    answer.update(change)
+    return {k: v for k, v in answer.items() if v is not ...}
+
+
+def test_a_good_withdraw_answer_passes():
+    assert validate.check_withdraw_output(_withdraw_answer()) == []
+    held = _withdraw_answer(
+        empty=False, holdUntil=1767225600, ok=True,
+        kept=[{"key": "opt:1", "title": "ETH call", "valueUsd": None, "reason": "not_closable"}],
+    )
+    assert validate.check_withdraw_output(held) == []
+    assert validate.check_withdraw_output(_withdraw_answer(holdUntil=None)) == []
+    dust = _withdraw_answer(kept=[{"key": "cash", "title": "USDC", "valueUsd": 0.4, "reason": "below_minimum"}])
+    assert validate.check_withdraw_output(dust) == []
+
+
+@pytest.mark.parametrize("change,needle", [
+    ({"empty": ...}, "answer.empty: required"),
+    ({"withdrawalSent": ...}, "answer.withdrawalSent: required"),
+    ({"empty": "yes"}, "answer.empty: must be"),
+    ({"withdrawalSent": -1}, "answer.withdrawalSent: must be"),
+    ({"holdUntil": 1.5, "empty": False}, "answer.holdUntil: must be"),
+    ({"holdUntil": 1767225600}, "answer.holdUntil: only for a venue that is not empty"),
+    ({"kept": [{"key": "p", "title": "P", "valueUsd": 1, "reason": "position_kept"}]}, "answer.empty: must be false"),
+    ({"kept": [{"key": "c", "title": "C", "valueUsd": 0.4, "reason": "below_minimum"},
+               {"key": "p", "title": "P", "valueUsd": 1, "reason": "position_kept"}]}, "answer.empty: must be false"),
+    ({"kept": [{"key": "p", "title": "P", "valueUsd": 1, "reason": "why"}], "empty": False}, "answer.kept[0].reason"),
+    ({"mode": "some"}, "answer.mode"),
+    ({"extra": 1}, "answer.extra: unknown key"),
+])
+def test_withdraw_answer_violations_error(change, needle):
+    errors = validate.check_withdraw_output(_withdraw_answer(**change))
+    assert any(needle in e for e in errors), errors
+
+
+def test_withdraw_output_cli(tmp_path, capsys):
+    good = tmp_path / "good.json"
+    good.write_text(json.dumps(_withdraw_answer()))
+    bad = tmp_path / "bad.json"
+    bad.write_text(json.dumps(_withdraw_answer(empty=...)))
+    rc, out = _run_main(["--withdraw-output", str(good)], capsys)
+    assert rc == 0 and "OK" in out
+    rc, out = _run_main(["--withdraw-output", str(bad), "--json"], capsys)
+    assert rc == 1
+    assert json.loads(out)["withdrawOutput"]["errors"] == ["answer.empty: required field missing"]
+
+
+def test_read_skill_copy_reads_the_block(tmp_path):
+    d = _copy_skill(tmp_path)
+    assert validate.read_skill_copy(d) == _COPY
+    assert validate.read_skill_copy(write_skill(tmp_path / "plain")) is None

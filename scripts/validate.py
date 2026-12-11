@@ -1456,7 +1456,7 @@ def check_skill_metadata(metadata, issues: Issues, name: str | None = None) -> d
         return None
 
     for key in butler:
-        if key in ("moneyMoving", "keywords", "maxSteps", "requires", "venue", "portfolio", "templates"):
+        if key in ("moneyMoving", "keywords", "maxSteps", "requires", "venue", "portfolio", "templates", "copy"):
             continue
         if key in RETIRED_BUTLER_KEYS:
             issues.error(
@@ -1465,7 +1465,7 @@ def check_skill_metadata(metadata, issues: Issues, name: str | None = None) -> d
                 f"({RETIRED_BUTLER_KEYS[key]})",
             )
         else:
-            issues.error(f"metadata.butler.{key}", "unknown key — the block is moneyMoving, keywords, maxSteps, requires, venue, portfolio, templates")
+            issues.error(f"metadata.butler.{key}", "unknown key — the block is moneyMoving, keywords, maxSteps, requires, venue, portfolio, templates, copy")
 
     ok = True
     if "moneyMoving" not in butler:
@@ -1633,6 +1633,8 @@ def check_skill_name(name: str, skill_dir: Path, standalone: bool, reserved: set
 VENUE_ID_RE = re.compile(r"^[a-z0-9]+(-[a-z0-9]+)*$")
 VENUE_SERVER_IDS = frozenset({"hyperliquid-perp", "hyperliquid-spot"})
 VENUE_RESERVED_FLAGS = ("--walletid", "--address", "--json", "--all", "--cash", "--wallet")
+#: The longest venue id the Butler runtime accepts.
+VENUE_ID_MAX = 32
 VENUE_ARGV_SCRIPT_RE = re.compile(
     r"^scripts/(?:(?!node_modules/)[A-Za-z0-9_-][A-Za-z0-9._-]*/)*[A-Za-z0-9_-][A-Za-z0-9._-]*\.(?:py|mjs|js)$"
 )
@@ -1656,9 +1658,9 @@ def check_skill_venue(venue, bins, issues: Issues, money_moving=None, published=
         issues.error("metadata.butler.moneyMoving", "must be true — a skill with a venue moves money")
     vid = venue.get("id")
     if "id" in venue and (
-        not isinstance(vid, str) or not VENUE_ID_RE.match(vid) or len(vid) > 32
+        not isinstance(vid, str) or not VENUE_ID_RE.match(vid) or len(vid) > VENUE_ID_MAX
     ):
-        issues.error(f"{field}.id", "must match ^[a-z0-9]+(-[a-z0-9]+)*$, at most 32 characters")
+        issues.error(f"{field}.id", f"must match ^[a-z0-9]+(-[a-z0-9]+)*$, at most {VENUE_ID_MAX} characters")
     elif vid in VENUE_SERVER_IDS:
         issues.error(f"{field}.id", f"{vid!r} is reserved — bevo-server owns it as a server venue, so a skill cannot declare it")
     argvs = {}
@@ -1685,6 +1687,173 @@ def check_skill_venue(venue, bins, issues: Issues, money_moving=None, published=
                 issues.error(where, f"must not contain {a} — the butler appends it")
     if len(argvs) == 2 and argvs["precheck"] == argvs["withdraw"]:
         issues.error(field, "precheck and withdraw must differ")
+
+
+COPY_KEYS = ("schema", "markets", "entry", "setup", "copy", "watch", "grant", "hosts", "minDepositUsd")
+COPY_OPTIONAL_KEYS = ("signalExpirySec", "watchEverySec")
+#: The markets the platform knows; adding a venue never adds a word here.
+COPY_MARKETS = ("spot", "perps", "options", "prediction")
+COPY_COMMANDS = ("setup", "copy", "watch", "grant")
+#: How a copy Stop's exit passes its key to the venue's withdraw.
+VENUE_IDEMPOTENCY_RE = re.compile(r"idempotency[-_]key")
+#: How a copy's self-test passes a skill its setup budget: `--usd` (never `--usdc` or `--usd-x`), a
+#: yargs/commander `.option('usd'`, or a Node `parseArgs` option `usd: {`. Evidence only: the
+#: checklist's setup test is the guard.
+COPY_SETUP_USD_RE = re.compile(r"--usd(?![\w-])|\.option\(\s*['\"]usd['\"]|\busd['\"]?\s*:\s*\{")
+COPY_INTERPRETERS = {"python3": ".py", "node": ".mjs"}
+#: The longest argv the platform and the Butler runtime accept for a copy command.
+COPY_ARGV_MAX = 16
+#: The most hosts a copy block may name; the platform verifier allows egress only to these.
+COPY_HOSTS_MAX = 8
+#: A DNS name whose top-level label is alphabetic, so no spelling of an IP address passes.
+COPY_HOST_RE = re.compile(r"^(?=.{1,253}$)([a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?\.)+[a-z]{1,63}$")
+def check_skill_copy(
+    copy, skill_dir: Path, butler: dict, issues: Issues, published=(), skill_name=None,
+) -> None:
+    """`metadata.butler.copy`: the skill's copy-trading contract. Its presence in a listed version
+    is what makes the skill copyable (the platform reads it from the index): the markets it trades,
+    the command a duty runs (`entry`), the two commands a copy runs (`setup`, `copy`), the
+    read-only command that reads what a wallet holds at the venue (`watch`), the command a
+    platform verifier runs to create a read-only venue credential (`grant`), the hosts `watch`
+    and `grant` may contact (`hosts`), and the least a copy deposits. `setup` must take
+    `--usd <amount>`, the most it may move to the venue. A copy leaves the venue
+    through the skill's `venue.withdraw`, so the skill must declare a `venue` named after it
+    whose withdraw takes `--idempotency-key`."""
+    field = "metadata.butler.copy"
+    check_copy_venue(butler.get("venue"), skill_dir, issues, published, skill_name)
+    if not isinstance(copy, dict):
+        issues.error(field, 'must be an object: {"schema", "markets", "entry", "setup", "copy", "watch", "grant", "hosts", "minDepositUsd"}')
+        return
+    for key in copy:
+        if key == "exit":
+            issues.error(
+                f"{field}.exit",
+                "is refused: a copy Stop leaves the venue through metadata.butler.venue.withdraw "
+                "with --idempotency-key, the same exit a duty delete runs",
+            )
+        elif key not in COPY_KEYS + COPY_OPTIONAL_KEYS:
+            issues.error(f"{field}.{key}", "unknown key — copy holds " + ", ".join(COPY_KEYS + COPY_OPTIONAL_KEYS))
+    for key in COPY_KEYS:
+        if key not in copy:
+            issues.error(f"{field}.{key}", "required field missing")
+    if butler.get("moneyMoving") is not True:
+        issues.error(field, "a copyable skill moves money: set moneyMoving to true")
+    if "schema" in copy and (copy["schema"] != 1 or isinstance(copy["schema"], bool)):
+        issues.error(f"{field}.schema", "must be 1")
+    markets = copy.get("markets")
+    if "markets" in copy and (
+        not isinstance(markets, list) or not markets
+        or not all(isinstance(m, str) and m in COPY_MARKETS for m in markets)
+        or len(set(markets)) != len(markets)
+    ):
+        issues.error(f"{field}.markets", "must be a non-empty list of " + ", ".join(COPY_MARKETS) + ", each at most once")
+    entry = copy.get("entry")
+    if "entry" in copy:
+        if not isinstance(entry, str) or not SKILL_SCRIPT_RE.match(entry):
+            issues.error(f"{field}.entry", "must be a scripts/**/*.mjs or .py path")
+        elif entry not in published:
+            issues.error(f"{field}.entry", f"{entry!r} is not a published file of this skill")
+    for name in COPY_COMMANDS:
+        if name not in copy:
+            continue
+        argv = copy[name]
+        if (
+            not isinstance(argv, list) or len(argv) < 2
+            or not all(isinstance(a, str) and a and not re.search(r"[\x00-\x1f\x7f]", a) for a in argv)
+        ):
+            issues.error(f"{field}.{name}", 'must be an argv list such as ["python3", "scripts/x.py", "copy"]')
+            continue
+        if len(argv) > COPY_ARGV_MAX:
+            issues.error(f"{field}.{name}", f"must have at most {COPY_ARGV_MAX} elements")
+        ext = COPY_INTERPRETERS.get(argv[0])
+        if ext is None:
+            issues.error(f"{field}.{name}", "must start with python3 or node")
+        elif not SKILL_SCRIPT_RE.match(argv[1]) or not argv[1].endswith(ext):
+            issues.error(f"{field}.{name}", f"its script must be a scripts/**/*{ext} path")
+        elif argv[1] not in published:
+            issues.error(f"{field}.{name}", f"{argv[1]!r} is not a published file of this skill")
+        elif isinstance(entry, str) and argv[1] != entry:
+            # The platform and the Butler runtime refuse a command whose script is not `entry`.
+            issues.error(f"{field}.{name}", f"its script must be the entry, {entry!r}")
+        elif name == "setup" and not COPY_SETUP_USD_RE.search(
+            (skill_dir / argv[1]).read_text(encoding="utf-8", errors="replace")
+        ):
+            # A copy of a duty with several skills passes each its budget; the flag is the caller's,
+            # so the best static evidence is that the script parses one.
+            issues.error(f"{field}.setup", f"must take --usd <amount>, and {argv[1]} never reads it")
+    hosts = copy.get("hosts")
+    if "hosts" in copy and (
+        not isinstance(hosts, list) or not hosts or len(hosts) > COPY_HOSTS_MAX
+        or not all(isinstance(h, str) and COPY_HOST_RE.match(h) for h in hosts)
+        or len(set(hosts)) != len(hosts)
+    ):
+        issues.error(
+            f"{field}.hosts",
+            f"must be a list of 1 to {COPY_HOSTS_MAX} distinct lowercase hostnames such as \"api.derive.xyz\" (no scheme, port or path)",
+        )
+    if "minDepositUsd" in copy and not _positive_usd(copy["minDepositUsd"]):
+        issues.error(f"{field}.minDepositUsd", "must be a number of dollars above 0 and at most 1000000")
+    if "signalExpirySec" in copy and not _int_between(copy["signalExpirySec"], 30, 3600):
+        issues.error(f"{field}.signalExpirySec", "must be a whole number of seconds from 30 to 3600")
+    if "watchEverySec" in copy and not _int_between(copy["watchEverySec"], 15, 600):
+        issues.error(f"{field}.watchEverySec", "must be a whole number of seconds from 15 to 600")
+
+
+def check_copy_venue(venue, skill_dir: Path, issues: Issues, published=(), skill_name=None) -> None:
+    """The `venue` a copyable skill must declare (its other rules are check_skill_venue's)."""
+    field = "metadata.butler.venue"
+    if venue is None:
+        issues.error(
+            field,
+            "required for a copyable skill: a copy Stop empties the venue with its withdraw",
+        )
+        return
+    if not isinstance(venue, dict):
+        return
+    if isinstance(skill_name, str) and len(skill_name) > VENUE_ID_MAX:
+        # The venue id must equal the name, and the Butler runtime takes venue ids of at most 32.
+        issues.error("name", f"at most {VENUE_ID_MAX} characters in a copyable skill: its venue.id must equal it")
+    elif isinstance(skill_name, str) and "id" in venue and venue["id"] != skill_name:
+        issues.error(f"{field}.id", f"must equal the skill's name, {skill_name!r}, in a copyable skill")
+    withdraw = venue.get("withdraw")
+    if not isinstance(withdraw, list):
+        return
+    # Statically, the best evidence the withdraw takes --idempotency-key is that the script it
+    # runs parses one; the flag itself is passed by the caller, so it is not in the argv.
+    scripts = [a for a in withdraw if isinstance(a, str) and VENUE_ARGV_SCRIPT_RE.match(a) and a in published]
+    if not scripts:
+        issues.error(
+            f"{field}.withdraw",
+            "must run a published script in a copyable skill, so its --idempotency-key can be checked",
+        )
+    elif not any(
+        VENUE_IDEMPOTENCY_RE.search((skill_dir / rel).read_text(encoding="utf-8", errors="replace"))
+        for rel in scripts
+    ):
+        issues.error(
+            f"{field}.withdraw",
+            f"must take --idempotency-key in a copyable skill, and {scripts[0]} never reads one",
+        )
+
+
+def _positive_usd(v) -> bool:
+    return isinstance(v, (int, float)) and not isinstance(v, bool) and 0 < v <= 1_000_000
+
+
+def _int_between(v, low: int, high: int) -> bool:
+    return isinstance(v, int) and not isinstance(v, bool) and low <= v <= high
+
+
+def read_skill_copy(skill_dir: Path) -> dict | None:
+    """The skill's copy block as SKILL.md declares it, or None (registry mode reads it)."""
+    skill_md = skill_dir / "SKILL.md"
+    if not skill_md.is_file():
+        return None
+    fm = parse_skill_md(skill_md.read_text(encoding="utf-8", errors="replace"), Issues())
+    metadata = fm.get("metadata") if fm else None
+    butler = metadata.get("butler") if isinstance(metadata, dict) else None
+    copy = butler.get("copy") if isinstance(butler, dict) else None
+    return copy if isinstance(copy, dict) else None
 
 
 PORTFOLIO_KEYS = ("script", "site", "name", "chains")
@@ -2004,6 +2173,52 @@ def check_portfolio_output(envelope) -> list[str]:
     return errors
 
 
+VENUE_KEPT_REASONS = ("position_kept", "not_closable", "close_failed", "below_minimum", "refused", "unreadable")
+
+
+def check_withdraw_output(answer) -> list[str]:
+    """A captured stdout of a venue `withdraw` (one JSON object): today's
+    {venue, mode, moved, pending, kept} plus `empty`, `withdrawalSent` and an optional
+    `holdUntil` (null reads as absent)."""
+    errors: list[str] = []
+    row = lambda v: v is None or _nonneg(v)
+    _check_fields(answer, "answer", {
+        "ok": (False, lambda v: isinstance(v, bool), "true or false"),
+        "venue": (True, lambda v: isinstance(v, str) and bool(VENUE_ID_RE.match(v)), "the venue id"),
+        "mode": (True, lambda v: v in ("all", "cash"), '"all" or "cash"'),
+        "moved": (True, lambda v: isinstance(v, list), "an array"),
+        "pending": (True, lambda v: isinstance(v, list), "an array"),
+        "kept": (True, lambda v: isinstance(v, list), "an array"),
+        "empty": (True, lambda v: isinstance(v, bool), "true or false"),
+        "withdrawalSent": (True, _nonneg, "a number of dollars, at least 0"),
+        "holdUntil": (False, _opt(lambda v: isinstance(v, int) and not isinstance(v, bool) and v > 0), "unix seconds or null"),
+    }, errors)
+    if not isinstance(answer, dict):
+        return errors
+    rows = {
+        "moved": {"txHash": (True, _opt(lambda v: isinstance(v, str)), "a string or null")},
+        "pending": {"approvalId": (True, _opt(lambda v: isinstance(v, str)), "a string or null")},
+        "kept": {"reason": (True, lambda v: v in VENUE_KEPT_REASONS, "one of " + ", ".join(VENUE_KEPT_REASONS))},
+    }
+    for key, extra in rows.items():
+        items = answer.get(key)
+        for i, item in enumerate(items if isinstance(items, list) else []):
+            _check_fields(item, f"answer.{key}[{i}]", {
+                "key": (True, _str(200), "a non-empty string"),
+                "title": (True, _str(200), "a non-empty string"),
+                "valueUsd": (True, row, "a number of dollars, at least 0, or null"),
+                **extra,
+            }, errors)
+    if answer.get("empty") is True:
+        kept = answer.get("kept")
+        # Dust under the venue's withdrawal minimum cannot leave, so it does not hold a copy open.
+        if isinstance(kept, list) and any(not isinstance(k, dict) or k.get("reason") != "below_minimum" for k in kept):
+            errors.append("answer.empty: must be false while anything other than below_minimum is kept at the venue")
+        if answer.get("holdUntil") is not None:
+            errors.append("answer.holdUntil: only for a venue that is not empty")
+    return errors
+
+
 def skill_published_files(skill_dir: Path) -> list[str]:
     """What a skill publishes: SKILL.md, then the root package.json / package-lock.json
     and every references/**/*.md and scripts/**/*.{py,mjs} whose path is a plain URL
@@ -2031,13 +2246,12 @@ def skill_published_files(skill_dir: Path) -> list[str]:
 
 
 def check_skill_layout(skill_dir: Path, issues: Issues) -> None:
-    """SKILL.md, README.md and CHANGELOG.md at the root; the same tree rules as a
-    template (no symlinks, no nested repos, 50 files / 1 MB)."""
+    """SKILL.md, README.md and CHANGELOG.md at the root; no symlinks or nested repos
+    anywhere in the tree; 50 files / 1 MB counted over the published files only, so
+    tests and other repo-only files never count."""
     for name in SKILL_REQUIRED_FILES:
         if not (skill_dir / name).is_file():
             issues.error("layout", f"missing required file: {name}")
-    count = 0
-    total = 0
     for p, rel in iter_tree(skill_dir):
         if "node_modules" in rel.split("/"):
             continue  # what a local `npm ci` installed; gitignored, never published
@@ -2051,8 +2265,6 @@ def check_skill_layout(skill_dir: Path, issues: Issues) -> None:
             issues.error("layout", f"nested git repository not allowed: {rel}")
             continue
         if p.is_file():
-            count += 1
-            total += p.stat().st_size
             for sub, exts, shape, kind in (("references", (".md",), SKILL_REFERENCE_RE, "reference"),
                                            ("scripts", SKILL_SCRIPT_EXTS, SKILL_SCRIPT_RE, "script")):
                 if not rel.startswith(sub + "/"):
@@ -2066,10 +2278,14 @@ def check_skill_layout(skill_dir: Path, issues: Issues) -> None:
                         f"{rel}: a published {kind} path is letters, digits, '.', '_' and '-' "
                         "segments that do not start with '.'",
                     )
+    published = [skill_dir / rel for rel in skill_published_files(skill_dir)]
+    published = [p for p in published if p.is_file()]
+    count = len(published)
+    total = sum(p.stat().st_size for p in published)
     if count > MAX_TREE_FILES:
-        issues.error("layout", f"{count} files, must be <= {MAX_TREE_FILES}")
+        issues.error("layout", f"{count} published files, must be <= {MAX_TREE_FILES}")
     if total > MAX_TREE_BYTES:
-        issues.error("layout", f"{total} bytes in total, must be <= {MAX_TREE_BYTES}")
+        issues.error("layout", f"{total} published bytes in total, must be <= {MAX_TREE_BYTES}")
     check_node_manifests(skill_dir, issues)
     if (skill_dir / "duty.py").exists():
         issues.error(
@@ -2576,7 +2792,9 @@ def _line_of(text: str, index: int) -> int:
     return text.count("\n", 0, index) + 1
 
 
-def lint_skill_text(rel: str, text: str, issues: Issues, prose_skip_lines: frozenset[int] = frozenset()) -> None:
+def lint_skill_text(
+    rel: str, text: str, issues: Issues, prose_skip_lines: frozenset[int] = frozenset()
+) -> None:
     """The injection and safety lints over one published file. `prose_skip_lines`
     (1-based) are left out of the override-phrase and retired-runtime lints — the
     metadata line, whose keys have their own errors."""
@@ -2690,6 +2908,11 @@ def validate_skill(
         check_skill_portfolio(butler["portfolio"], skill_dir, fm["_body"], issues, published)
     if butler and "templates" in butler:
         check_skill_templates(butler["templates"], skill_dir, reserved, issues)
+    if butler and "copy" in butler:
+        check_skill_copy(
+            butler["copy"], skill_dir, butler, issues, published,
+            name if isinstance(name, str) else None,
+        )
     named = set(SKILL_NAMED_PATH_RE.findall(text))
     for rel in published[1:]:
         if not rel.endswith(".md"):
@@ -3039,36 +3262,51 @@ def main() -> int:
         metavar="file",
         help="validate a captured portfolio script stdout (one JSON envelope) against portfolio/v1",
     )
+    parser.add_argument(
+        "--withdraw-output",
+        metavar="file",
+        help="validate a captured venue withdraw stdout (one JSON object) against the withdraw answer",
+    )
     args = parser.parse_args()
 
     if args.all and args.standalone:
         parser.error("--all is registry mode; it cannot be combined with --standalone")
 
-    portfolio_ok = True
-    portfolio_errors: list[str] = []
-    if args.portfolio_output:
+    captured_checks = [
+        (key, label, path, check)
+        for key, label, path, check in (
+            ("portfolioOutput", "portfolio output", args.portfolio_output, check_portfolio_output),
+            ("withdrawOutput", "withdraw output", args.withdraw_output, check_withdraw_output),
+        )
+        if path
+    ]
+    captured_errors: dict[str, list[str]] = {}
+    for key, label, path, check in captured_checks:
         try:
-            captured = json.loads(Path(args.portfolio_output).read_text(encoding="utf-8"))
+            captured = json.loads(Path(path).read_text(encoding="utf-8"))
         except (OSError, ValueError) as e:
-            portfolio_errors = [f"{args.portfolio_output}: not readable JSON: {e}"]
+            errs = [f"{path}: not readable JSON: {e}"]
         else:
-            portfolio_errors = check_portfolio_output(captured)
-        portfolio_ok = not portfolio_errors
+            errs = check(captured)
+        captured_errors[key] = errs
         if not args.json:
-            print(f"validating portfolio output {args.portfolio_output} ...")
-            for e in portfolio_errors:
+            print(f"validating {label} {path} ...")
+            for e in errs:
                 print(f"  ERROR {e}")
-            if portfolio_ok:
+            if not errs:
                 print("  OK")
-        if not args.paths and not args.all:
-            if args.json:
-                print(json.dumps({"ok": portfolio_ok, "portfolioOutput": {"errors": portfolio_errors}}, indent=2))
-            return 0 if portfolio_ok else 1
+    captured_ok = not any(captured_errors.values())
+    if captured_checks and not args.paths and not args.all:
+        if args.json:
+            print(json.dumps(
+                {"ok": captured_ok, **{k: {"errors": v} for k, v in captured_errors.items()}}, indent=2,
+            ))
+        return 0 if captured_ok else 1
 
     reserved = load_reserved()
 
     results = []
-    all_ok = portfolio_ok
+    all_ok = captured_ok
     with ExitStack() as stack:
         targets: list[tuple[Path, str | None]] = []
         # --all only: requires.skills problems across the listing, by skill name.
@@ -3126,8 +3364,8 @@ def main() -> int:
 
     if args.json:
         out = {"ok": all_ok, "results": results}
-        if args.portfolio_output:
-            out["portfolioOutput"] = {"errors": portfolio_errors}
+        for key, errs in captured_errors.items():
+            out[key] = {"errors": errs}
         print(json.dumps(out, indent=2))
 
     return 0 if all_ok else 1

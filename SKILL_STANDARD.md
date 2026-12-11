@@ -61,18 +61,23 @@ error — a program that runs unattended is a duty template. A repository holdin
 `SKILL.md` and `recipe.json` is refused: a repo is one kind.
 
 The registry keeps no copy of that repository. `skills.json` lists the skill by `name`,
-`repo` (a GitHub link) and `ref` (a branch or a tag); `scripts/build_index.py`
+`repo` (a GitHub link) and `ref` (a tag); `scripts/build_index.py`
 shallow-clones each entry at its ref, validates it, and publishes the files above. The
 validator runs on either: `scripts/validate.py --standalone <dir>` on a skill repo
 checkout (name from the frontmatter), or `scripts/validate.py --all` in registry CI. It
 tells a skill from a template by itself — there is no flag.
 
-### Tree rules (the same as a template's)
+### Tree rules
+
+The file and byte caps count only the published files (`SKILL.md`, `references/**/*.md`,
+`scripts/**/*.{py,mjs}` and a root `package.json` / `package-lock.json`), so tests, fixtures
+and other repo-only files never count toward them. The symlink and nested-repository rules
+still cover the whole tree.
 
 | Rule | Limit |
 | --- | --- |
-| Regular files in the tree | <= 50 (`.git` and `__pycache__` excluded) |
-| Total bytes | <= 1 MB |
+| Published files | <= 50 |
+| Published bytes in total | <= 1 MB (1,048,576 bytes) |
 | Symlinks | none, anywhere |
 | Nested repositories / submodules | none — no `.gitmodules`, no `.git` below the top level |
 
@@ -82,7 +87,7 @@ tells a skill from a template by itself — there is no flag.
 | --- | --- |
 | `name` | Mastra's skill-name rule (below), listed once — and never also in `templates.json`; it must equal the repo's frontmatter `name` (`scripts/validate.py --all` clones into a directory named after the entry and compares) |
 | `repo` | `https://github.com/<owner>/<repo>` — never ssh, another host, a local path, credentials, a query or a fragment |
-| `ref` | a plain branch or tag name (`^[A-Za-z0-9._/-]{1,100}$`) that resolves on the remote (`--offline` skips that one check) |
+| `ref` | a tag name (`^[A-Za-z0-9._/-]{1,100}$`) that resolves on the remote — a branch is refused, since a skill follows a tag (`--offline` skips both checks) |
 | Order | the file is sorted by `name` |
 | Translations | optional: `i18n/descriptions.json` may give the entry's `description` in the app's other languages, `{"<name>": {"ko": "...", "zh": "..."}}` — each one line of at most 200 characters, the file sorted by name, every name listed. The build publishes it as the index row's `descriptionI18n` (display text for the app; the container ignores it). A listed entry with no translation for a language is a warning, not an error — the app shows the English there. The English stays in the entry's own repo, so when a new version rewords `description`, update its translations here |
 
@@ -107,7 +112,7 @@ metadata: {"butler":{"moneyMoving":true,"keywords":["tip","send a tip"],"require
 | `name` | Mastra's rule: `^[a-z0-9]+(-[a-z0-9]+)*$` (lowercase, digits, single hyphens, none leading or trailing), at most 64 characters, and not something YAML reads as a number or date (`123`, `1e5`, `2026-09-21`). In registry mode it must equal the directory — the `skills.json` entry, and the directory the butler installs it in. Not in `schema/reserved-names.json` (which includes `acp-cli` and `duty-code`, the two skills compiled into the butler image). `bevo-` is **refused** — the container's bundled-command namespace |
 | `description` | at most 200 characters, one line. Either a JSON double-quoted string (`description: "Read it: all of it"`) or a plain value YAML reads back verbatim: no `: `, no ` #`, not ending in `:`, not starting with any of `` - ? : , [ ] { } # & * ! \| > ' " % @ ` ``, and not a number, boolean, null or date. The validator's error spells out the quoted form to paste |
 | `version` | semver `X.Y.Z`; bump it for every change — a published `name@version` never changes bytes |
-| `metadata` | ONE line of JSON: `{"butler": {"moneyMoving": <bool>, "keywords": [<non-empty strings>], "requires": {"bins": [<commands>]}}}` — all three fields required; the only optional ones are `maxSteps`, `requires.skills`, `venue`, `portfolio` and `templates` (below); no other keys anywhere, no duplicated JSON key |
+| `metadata` | ONE line of JSON: `{"butler": {"moneyMoving": <bool>, "keywords": [<non-empty strings>], "requires": {"bins": [<commands>]}}}` — all three fields required; the only optional ones are `maxSteps`, `requires.skills`, `venue`, `portfolio`, `templates` and `copy` (below); no other keys anywhere, no duplicated JSON key |
 
 The OpenClaw-era fields are refused by name, with where their content goes now:
 `metadata.openclaw`, `metadata.butler.tier` / `modes` / `params` / `web3` / `dutyTemplate`,
@@ -149,7 +154,7 @@ A skill that holds money on an outside venue (Polymarket, Derive, Hyperliquid, o
 | Field | Rule |
 | --- | --- |
 | `venue` | an object with exactly `id`, `precheck` and `withdraw`; `metadata.butler.moneyMoving` must be `true` |
-| `id` | `^[a-z0-9]+(-[a-z0-9]+)*$`, at most 32 characters |
+| `id` | `^[a-z0-9]+(-[a-z0-9]+)*$`, at most 32 characters (so a copyable skill, whose `id` is its name, has a name of at most 32 characters) |
 | `precheck`, `withdraw` | each an argv array of 1 to 8 strings, each 1 to 200 characters with no control characters. `argv[0]` is listed in `requires.bins` and is not a shell builtin. An element shaped `scripts/<path>.py`, `.mjs` or `.js` is a published file of the skill (only `.py` and `.mjs` can be published). Neither array contains `--walletid`, `--address`, `--json`, `--all` or `--cash` (the Butler appends them), nor the retired `--wallet`. The two arrays differ |
 
 The ids `hyperliquid-perp` and `hyperliquid-spot` are reserved: bevo-server owns them as server venues, and a skill may not declare them.
@@ -157,11 +162,11 @@ The ids `hyperliquid-perp` and `hyperliquid-spot` are reserved: bevo-server owns
 **How the Butler runs it:** no shell, 120 s timeout. stdout must be exactly one JSON object, at most 64 KiB.
 
 - precheck: argv + `--walletid <walletId> --address <address> --json`
-- withdraw: argv + `--walletid <walletId> --address <address> (--all|--cash) --json`
+- withdraw: argv + `--walletid <walletId> --address <address> (--all|--cash) --json [--idempotency-key <key>]`
 
-`--walletid` is the Butler wallet's id, the one bevo-server signs with; `--address` is its public address, for reads.
+`--walletid` is the Butler wallet's id, the one the server signs with; `--address` is its public address, for reads. `--idempotency-key` is optional and matches `^[A-Za-z0-9:_-]{1,96}$`; a copy Stop passes `copyexit:<stopId>`.
 
-**precheck output:**
+**precheck output** (the venue's account, plus `venue`, `readable` and `reason`):
 
 `{"venue","readable":bool,"reason":str|null,"freeUsd":num,"inTransitUsd":num,"positions":[{"key","title","valueUsd":num|null,"closable":bool}],"orders":[{"key","title","reservedUsd":num|null}],"held"?:[{"key","title","valueUsd":num|null}]}`
 
@@ -173,11 +178,27 @@ A `key` names the thing itself, not the skill's view of it. Orders and tokens th
 
 precheck may also report `held` rows, `"held":[{"key","title","valueUsd":num|null}]` (at most 200): value kept in the wallet that never blocks a delete. precheck depends on no installed package (no `node_modules`, no pip dependency) and gets no signer. withdraw signs only as the wallet the Butler pins with `--walletid` / `--address`, never the owner's main wallet. A venue `id` never changes once published.
 
-**withdraw behaviour:** `--cash` cancels every open order and returns all free venue cash to the same sub-wallet on-chain. `--all` additionally market-closes every position first. It is idempotent and re-runnable, and it never sends to any address but the same sub-wallet.
+The **account shape** is the same everywhere a venue's holdings are read: `{"freeUsd","inTransitUsd","positions":[{"key","title","valueUsd","closable"}],"orders":[{"key","title","reservedUsd"}],"held"?:[...]}`, as precheck answers it above. A copyable skill's `watch` answers it too, as `account` beside its fills, flows and cursor.
+
+**withdraw behaviour:** `--cash` cancels every open order and returns all free venue cash to the same sub-wallet on-chain. `--all` additionally market-closes every position first. It is idempotent and re-runnable, and it never sends to any address but the same sub-wallet. It is the venue's only exit: a duty delete and a copy Stop both run it.
+
+Under `--idempotency-key`, every order the run places carries the key as the venue's order label or client id where the venue has one (so an exit order is told apart from a trade nobody asked for), and a second run under the same key never sends again what an earlier run under it already sent.
 
 **withdraw output:**
 
-`{"venue","mode":"all"|"cash","moved":[{key,title,valueUsd,txHash|null}],"pending":[{key,title,valueUsd,approvalId|null}],"kept":[{key,title,valueUsd,"reason":"position_kept"|"not_closable"|"close_failed"|"below_minimum"|"refused"|"unreadable"}]}`
+`{"venue","mode":"all"|"cash","moved":[{key,title,valueUsd,txHash|null}],"pending":[{key,title,valueUsd,approvalId|null}],"kept":[{key,title,valueUsd,"reason":"position_kept"|"not_closable"|"close_failed"|"below_minimum"|"refused"|"unreadable"}],"empty":bool,"withdrawalSent":num,"holdUntil"?:int|null}`
+
+| Field | Meaning |
+| --- | --- |
+| `empty` | after this run the venue holds no position, no open order and no free cash for this wallet; cash already sent toward the wallet counts as gone, and so does cash under the venue's withdrawal minimum, which stays as a `kept` row with reason `below_minimum`. Never `true` while anything else is `kept` |
+| `withdrawalSent` | USD sent toward the wallet under this key, cumulative across runs; this run's alone when there is no key |
+| `holdUntil` | optional, unix seconds; `null` reads as absent. Only for a position that cannot be closed now but turns into cash on a known date (an option at expiry, a market awaiting resolution, a lockup). Never for perps, and never with `empty: true` |
+
+A skill whose copy block once had an `exit` command may keep that command as an alias of withdraw for older callers: run with only `--idempotency-key`, it takes `--walletid` and `--address` from its signer's environment, defaults to `--all`, and answers the same object with `ok` at the top level.
+
+**Check a captured output:** `python3 validate.py --withdraw-output out.json` validates one captured withdraw stdout against the answer above and exits non-zero with the problems listed.
+
+The block reaches the index row as `venue: {id, precheck, withdraw}`, absent when the skill declares none.
 
 ### Optional: `templates`
 
@@ -282,6 +303,36 @@ Field caps, the same as the server's schema (strings are trimmed, then 1 charact
 
 The `portfolio` declaration reaches the index row as `portfolio: {script, site, name, chains}`, absent when the skill declares none.
 
+### Optional: `copy`
+
+A venue skill that lets other owners copy a duty trading through it declares its copy-trading contract. **A version listed in `skills.json` with a `copy` block is copyable**: the platform reads the block from the index, installs that exact version (pinned by its file hashes) in each copier's Butler, and runs its commands with the copier's wallet. There is no separate flag; listing a version with the block is the decision, and the build calls it out on the PR (below). It sits in the one-line `metadata` JSON:
+
+`"copy":{"schema":1,"markets":["options"],"entry":"scripts/derive.py","setup":["python3","scripts/derive.py","copy-setup"],"copy":["python3","scripts/derive.py","copy"],"watch":["python3","scripts/derive.py","copy-watch"],"grant":["python3","scripts/derive.py","copy-grant"],"hosts":["api.derive.xyz"],"minDepositUsd":30}`
+
+| Field | Rule |
+| --- | --- |
+| `copy` | an object with exactly `schema`, `markets`, `entry`, `setup`, `copy`, `watch`, `grant`, `hosts` and `minDepositUsd`, and optionally `signalExpirySec` and `watchEverySec`. Requires `moneyMoving: true` and a `venue` block named after the skill (below). `exit` is refused: a copy leaves the venue through `venue.withdraw` |
+| `schema` | `1`: the version of the report a leader's fill carries |
+| `markets` | the markets it may trade, each once: `spot`, `perps`, `options`, `prediction`. The platform uses them for region checks and wording only |
+| `entry` | the published `scripts/**/*.py` or `.mjs` file a duty runs: how the platform's publish review recognises a duty trading through this skill |
+| `setup`, `copy` | each an argv run from the skill's directory: `python3` with a published `.py` script, or `node` with a published `.mjs` script, then its arguments. In every command (`watch` and `grant` too) the script is the block's `entry` and the argv has at most 16 elements, as the platform and the Butler runtime enforce. `setup` readies a copier's venue account (trading key, deposit) and answers `{ready, reason}` or `{ready: false, fatal}`. It takes an optional `--usd <amount>`, decimal dollars with at most 2 places (`40`, `40.5`, `40.25`): it moves at most that much of the copy wallet's cash to the venue, its own fees (a bridge's, the venue's) coming out of it; absent, the whole wallet. A budget under the skill's own minimum answers `{ready: false, fatal: "below_minimum"}`. A rerun under the same key with a different `--usd` (or none) keeps the first run's budget; a new key, or an exit that emptied the venue account, starts a new budget. `copy` places one copied order and answers an executed fill or a skip reason, the same answer when run again under the same key |
+| `watch` | an argv under the same rules as `setup` and `copy`. A read-only command that reads what a wallet holds at the venue: it prints one JSON line with the fills since a cursor, flows, the new cursor and `account` (the venue's account shape, above). It signs nothing and files no card |
+| `grant` | an argv under the same rules as `setup` and `copy`. The read-only credential command a platform verifier runs: it creates a credential that can read the wallet's venue account but never trade, transfer or withdraw |
+| `hosts` | 1 to 8 distinct lowercase hostnames, no scheme, port or path (e.g. `api.derive.xyz`), each ending in an alphabetic label (never an IP address): every host `watch` and `grant` may contact. The verifier allows network egress only to these exact names, and only where they resolve to public addresses, so `watch` and `grant` must honour `HTTPS_PROXY` / `HTTP_PROXY` |
+| `minDepositUsd` | the least a copy deposits, in dollars: the venue's own minimum plus enough to place a typical trade |
+| `signalExpirySec` | optional, 30–3600: how long a copier may still act on a signal (120 when absent) |
+| `watchEverySec` | optional, 15–600: how many seconds the runtime waits between runs of `watch` |
+
+**The venue a copy leaves through.** A copyable skill declares `metadata.butler.venue` (above) with `venue.id` equal to its registry name (so that name is at most 32 characters), and its `withdraw` runs a published script that takes `--idempotency-key`: a copy Stop runs `withdraw --all` under the key `copyexit:<stopId>`, and runs it again until it answers `empty` (or `holdUntil`). `validate.py` refuses a copyable skill whose withdraw script never reads an idempotency key.
+
+**A duty with several skills.** A published duty may run several copyable skills (one on options, another on perps, say); each must be listed with a `copy` block. A duty that trades on a skill venue and on a built-in one (Hyperliquid perps or spot, `acp trade` spot) is not copyable, for now. The platform splits a copy's funding across the skills and runs each `setup` in order with its share as `--usd`, the last without one (it takes what is left), so a `setup` never moves more than its budget, and resumes under its key with the same budget. Each action names the skill it is for. An open's `book.cashUsd` is the copy wallet's cash plus the copy's free cash on its other skills, so `copy` spends `cashFraction` × (its own free cash at the venue + `book.cashUsd`), never more than its venue holds: that fraction of the copy's whole cash. A skill whose venue cash IS the copy wallet's cash (it trades straight from the wallet) must not add `book.cashUsd` on top of it, or it counts the wallet twice. `validate.py` refuses a copyable skill whose `setup` script never mentions `--usd` (a `--usd` flag, a yargs/commander `.option('usd'`, or a Node `parseArgs` option `usd: {`); that check is evidence only, and the checklist's `setup` test below is the guard.
+
+**Read-only verification.** A copyable skill's venue must offer read access that cannot trade or withdraw: a read-only key, or public reads by the wallet's address. A platform verifier runs `grant` and then `watch` outside any Butler, with `BEVO_VERIFY=1`, the wallet in `BEVO_VERIFY_WALLET` and the credential `grant` made in `BEVO_VERIFY_CREDENTIAL`, and allows network egress only to `hosts`. In that mode both commands run without any Butler CLI or vault, and keep no state between runs beyond the cursor. `copy` labels each order it places with the action's idempotency key wherever the venue supports order labels, so a copied fill can be matched to its signal.
+
+**Copyable skill checklist.** Before a version with a `copy` block is listed: `setup` and `copy` are tested (set-up resumes where it stopped and never deposits twice, and with `--usd` never moves more than the budget; `copy` sizes from the fractions of its venue cash plus `book.cashUsd`, caps its price against the leader's fill and the venue's mark, and never trades twice under one key); `withdraw --all` under a key is tested (it returns every dollar to the wallet, labels its orders with the key, never sends twice under one key, and answers `empty`, `withdrawalSent` and, only where a position turns into cash on a known date, `holdUntil`); `watch` is tested too (it prints its one JSON line of fills since the cursor, flows and `account`, signs nothing and files no card); `grant` is tested (the credential it makes can read the account and cannot trade, transfer or withdraw); `watch` and `grant` run with `BEVO_VERIFY=1` and no Butler CLI or vault, contact no host outside `hosts`, and keep no state between runs beyond the cursor; `copy` labels each order with the action's idempotency key where the venue supports labels; every typed data `setup`, `withdraw` and `grant` ask the server to sign is named in the PR, since nothing else limits it (`grant` signs as the leader's own duty wallet); `minDepositUsd` is justified; the skill's repo is in the Virtual-Protocol organization.
+
+The block reaches the index row as `copy`, verbatim, absent when the skill declares none.
+
 ## Body
 
 At most **12,000 characters**. Exactly these seven `##` sections, **in this order**; any
@@ -378,7 +429,12 @@ A command the container gains is a change here first.
   skill together with the skills that require it.
 - **A `name@version` is immutable.** The build compares against the live index and refuses
   a version it already serves with different file hashes, or one it has yanked. Change a
-  skill → bump `version` → add its `CHANGELOG.md` entry.
+  skill → bump `version` → add its `CHANGELOG.md` entry. When a skill in the build has a
+  `copy` block the live index must be read: an unreachable index fails the build instead of
+  skipping the check.
+- **Copyable versions are called out.** The build prints a GitHub annotation (and a line in
+  the job summary) for every version that becomes copyable, changes its `copy` block or drops
+  it, compared with the newest version the live index serves. A maintainer approves each.
 - Yanking `name@X.Y.Z` (in `yanked.json`) publishes a tombstone
   `{name, version, yanked: true, files: []}`; see [SECURITY.md](SECURITY.md).
 
