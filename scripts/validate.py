@@ -1728,6 +1728,7 @@ CLOSE_OUT_STEP_STATES = ("done", "current", "pending", "skipped")
 CLOSE_OUT_MAX_MOVES = 50
 CLOSE_OUT_MAX_DEPOSIT_TO = 10
 CLOSE_OUT_MOVE_ID_RE = re.compile(r"^[A-Za-z0-9:_.-]{1,80}$")
+CLOSE_OUT_VENUE_ID_RE = re.compile(r"^[a-z][a-z0-9-]{0,39}$")
 CLOSE_OUT_EVM_ADDRESS_RE = re.compile(r"^0x[0-9a-fA-F]{40}$")
 CLOSE_OUT_BASE58_RE = re.compile(r"^[1-9A-HJ-NP-Za-km-z]{32,44}$")
 CLOSE_OUT_MOVE_SUM_TOLERANCE = 0.01
@@ -2076,9 +2077,10 @@ def _check_close_out_moves(moves, where: str, errors: list[str]) -> None:
         "deliveredAt": (False, _is_iso, "an ISO-8601 timestamp with offset"),
         "maxFeeUsd": (False, _nonneg, "a number from 0 to 1e15"),
         "wallet": (False, lambda v: isinstance(v, dict), "an object"),
-        "venue": (False, _str(80), "a non-empty string of at most 80 characters"),
+        "venue": (False, lambda v: isinstance(v, str) and bool(CLOSE_OUT_VENUE_ID_RE.match(v)),
+                  "a venue id: lowercase letters, digits and hyphens, starting with a letter, at most 40 characters"),
         "tradeId": (False, _str(120), "a non-empty string of at most 120 characters"),
-        "txHash": (False, _str(200), "a non-empty string of at most 200 characters"),
+        "txHash": (False, _str(120), "a non-empty string of at most 120 characters"),
     }
     wallet_spec = {
         "chainId": (True, _is_chain_id, "a positive whole number"),
@@ -2124,10 +2126,12 @@ def _check_close_out_moves_sum(close_out: dict, errors: list[str]) -> None:
         return
     total = close_out.get("inTransitUsd")
     if not _is_num(total):
-        errors.append("closeOut.inTransitUsd: must be a number equal to the sum of closeOut.moves usd")
+        errors.append("closeOut.inTransitUsd: must be a number equal to the sum of usd over closeOut.moves without deliveredAt")
         return
-    if abs(sum(m["usd"] for m in moves) - total) > CLOSE_OUT_MOVE_SUM_TOLERANCE:
-        errors.append("closeOut.inTransitUsd: must equal the sum of closeOut.moves usd (within 0.01)")
+    undelivered = sum(m["usd"] for m in moves if "deliveredAt" not in m)
+    if abs(undelivered - total) > CLOSE_OUT_MOVE_SUM_TOLERANCE:
+        errors.append("closeOut.inTransitUsd: must equal the sum of usd over closeOut.moves without deliveredAt "
+                      "(within 0.01)")
 
 
 def _check_close_out(close_out, errors: list[str]) -> None:

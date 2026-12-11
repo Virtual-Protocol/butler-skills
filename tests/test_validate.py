@@ -2157,7 +2157,8 @@ def _good_move(**over):
 
 
 def _moves_errors(moves, in_transit=None, deposit_to=None):
-    total = sum(m["usd"] for m in moves if isinstance(m, dict) and isinstance(m.get("usd"), (int, float)))
+    total = sum(m["usd"] for m in moves
+                if isinstance(m, dict) and isinstance(m.get("usd"), (int, float)) and "deliveredAt" not in m)
     env = _good_portfolio_envelope()
     env["closeOut"] = {**_good_close_out(), "inTransitUsd": total if in_transit is None else in_transit}
     if moves is not None:
@@ -2175,8 +2176,11 @@ def test_portfolio_output_accepts_valid_moves_and_deposit_to():
     deposit_to = [{"chainId": 1, "address": _MOVE_TOKEN},
                   {"chainId": 101, "address": "So11111111111111111111111111111111111111112"}]
     assert _moves_errors([_good_move(), solana], deposit_to=deposit_to) == []
+    assert _moves_errors([_good_move(), solana], in_transit=5) == []
     assert _moves_errors([], in_transit=0) == []
-    assert _moves_errors([_good_move(usd=10.004)], in_transit=10) == []
+    near = _good_move(usd=10.004)
+    del near["deliveredAt"]
+    assert _moves_errors([near], in_transit=10) == []
 
 
 @pytest.mark.parametrize("mutate,needle", [
@@ -2192,6 +2196,11 @@ def test_portfolio_output_accepts_valid_moves_and_deposit_to():
     (lambda m: m.update(deliveredAt="soon"), "moves[0].deliveredAt"),
     (lambda m: m.update(maxFeeUsd=-1), "moves[0].maxFeeUsd"),
     (lambda m: m.update(extra=1), "moves[0].extra"),
+    (lambda m: m.update(venue="Hyper_Liquid"), "moves[0].venue"),
+    (lambda m: m.update(venue="1abc"), "moves[0].venue"),
+    (lambda m: m.update(venue="a" * 41), "moves[0].venue"),
+    (lambda m: m.update(txHash="x" * 121), "moves[0].txHash"),
+    (lambda m: m.update(tradeId="x" * 121), "moves[0].tradeId"),
     (lambda m: m["wallet"].update(chainId=0), "wallet.chainId"),
     (lambda m: m["wallet"].update(token="usdc"), "wallet.token"),
     (lambda m: m["wallet"].update(token="0x1234"), "wallet.token"),
@@ -2216,10 +2225,15 @@ def test_portfolio_output_rejects_bad_move_collections():
 
 
 def test_portfolio_output_rejects_moves_sum_mismatch():
-    errors = _moves_errors([_good_move(usd=40.5)], in_transit=40.0)
-    assert any("sum of closeOut.moves" in e for e in errors), errors
-    errors = _moves_errors([_good_move(usd=40.5)], in_transit=None)
-    assert errors == []
+    pending = _good_move(id="p", usd=7)
+    del pending["deliveredAt"]
+    errors = _moves_errors([pending], in_transit=6.5)
+    assert any("without deliveredAt" in e for e in errors), errors
+    errors = _moves_errors([_good_move(usd=40.5), pending], in_transit=47.5)
+    assert any("without deliveredAt" in e for e in errors), errors
+    assert _moves_errors([_good_move(usd=40.5), pending], in_transit=7) == []
+    assert _moves_errors([_good_move(usd=40.5)], in_transit=0) == []
+    assert _moves_errors([_good_move(usd=40.5)], in_transit=None) == []
     env = _good_portfolio_envelope()
     env["closeOut"] = {**_good_close_out(), "inTransitUsd": None, "moves": [_good_move()]}
     assert any("inTransitUsd" in e for e in validate.check_portfolio_output(env))
