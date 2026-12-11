@@ -2142,6 +2142,113 @@ def test_portfolio_output_rejects_bad_close_out():
     assert any("closeOut" in e for e in validate.check_portfolio_output({**_good_portfolio_envelope(), "closeOut": "x"}))
 
 
+_MOVE_TOKEN = "0xA0b86991c6218b36c1d19D4a2e9Eb0cE3606eB48"
+
+
+def _good_move(**over):
+    move = {
+        "id": "wd:1", "dir": "out", "usd": 40.5, "startedAt": "2026-12-11T10:00:00Z",
+        "deliveredAt": "2026-12-11T10:20:00+00:00", "maxFeeUsd": 1,
+        "wallet": {"chainId": 1, "token": _MOVE_TOKEN, "balance": 10.3, "at": "2026-12-11T10:05:00Z", "amount": 40.5},
+        "tradeId": "t-1", "txHash": "0xabc",
+    }
+    move.update(over)
+    return move
+
+
+def _moves_errors(moves, in_transit=None, deposit_to=None):
+    total = sum(m["usd"] for m in moves if isinstance(m, dict) and isinstance(m.get("usd"), (int, float)))
+    env = _good_portfolio_envelope()
+    env["closeOut"] = {**_good_close_out(), "inTransitUsd": total if in_transit is None else in_transit}
+    if moves is not None:
+        env["closeOut"]["moves"] = moves
+    if deposit_to is not None:
+        env["closeOut"]["depositTo"] = deposit_to
+    return validate.check_portfolio_output(env)
+
+
+def test_portfolio_output_accepts_valid_moves_and_deposit_to():
+    solana = _good_move(id="in:2", dir="in", usd=5, deliveredAt=None, venue="hyperliquid",
+                        wallet={"chainId": 101, "token": "So11111111111111111111111111111111111111112",
+                                "balance": 1, "at": "2026-12-11T10:05:00Z"})
+    del solana["deliveredAt"]
+    deposit_to = [{"chainId": 1, "address": _MOVE_TOKEN},
+                  {"chainId": 101, "address": "So11111111111111111111111111111111111111112"}]
+    assert _moves_errors([_good_move(), solana], deposit_to=deposit_to) == []
+    assert _moves_errors([], in_transit=0) == []
+    assert _moves_errors([_good_move(usd=10.004)], in_transit=10) == []
+
+
+@pytest.mark.parametrize("mutate,needle", [
+    (lambda m: m.update(id=""), "moves[0].id"),
+    (lambda m: m.update(id="a b"), "moves[0].id"),
+    (lambda m: m.update(id="x" * 81), "moves[0].id"),
+    (lambda m: m.update(dir="sideways"), "moves[0].dir"),
+    (lambda m: m.update(usd=-1), "moves[0].usd"),
+    (lambda m: m.update(usd="5"), "moves[0].usd"),
+    (lambda m: m.pop("startedAt"), "moves[0].startedAt"),
+    (lambda m: m.update(startedAt="2026-12-11T10:00:00"), "moves[0].startedAt"),
+    (lambda m: m.update(deliveredAt="2026-12-11T09:00:00Z"), "deliveredAt"),
+    (lambda m: m.update(deliveredAt="soon"), "moves[0].deliveredAt"),
+    (lambda m: m.update(maxFeeUsd=-1), "moves[0].maxFeeUsd"),
+    (lambda m: m.update(extra=1), "moves[0].extra"),
+    (lambda m: m["wallet"].update(chainId=0), "wallet.chainId"),
+    (lambda m: m["wallet"].update(token="usdc"), "wallet.token"),
+    (lambda m: m["wallet"].update(token="0x1234"), "wallet.token"),
+    (lambda m: m["wallet"].update(balance=-1), "wallet.balance"),
+    (lambda m: m["wallet"].update(at="yesterday"), "wallet.at"),
+    (lambda m: m["wallet"].pop("balance"), "wallet.balance"),
+    (lambda m: m.update(wallet="x"), "moves[0].wallet"),
+])
+def test_portfolio_output_rejects_malformed_move(mutate, needle):
+    move = _good_move()
+    mutate(move)
+    errors = _moves_errors([move], in_transit=move["usd"] if isinstance(move["usd"], (int, float)) else 0)
+    assert any(needle in e for e in errors), errors
+
+
+def test_portfolio_output_rejects_bad_move_collections():
+    assert any("duplicate id" in e for e in _moves_errors([_good_move(), _good_move()]))
+    many = [_good_move(id=f"m{i}", usd=0) for i in range(51)]
+    assert any("at most 50" in e for e in _moves_errors(many))
+    assert any("closeOut.moves" in e for e in _moves_errors("x", in_transit=0))
+    assert any("moves[0]" in e for e in _moves_errors(["x"], in_transit=0))
+
+
+def test_portfolio_output_rejects_moves_sum_mismatch():
+    errors = _moves_errors([_good_move(usd=40.5)], in_transit=40.0)
+    assert any("sum of closeOut.moves" in e for e in errors), errors
+    errors = _moves_errors([_good_move(usd=40.5)], in_transit=None)
+    assert errors == []
+    env = _good_portfolio_envelope()
+    env["closeOut"] = {**_good_close_out(), "inTransitUsd": None, "moves": [_good_move()]}
+    assert any("inTransitUsd" in e for e in validate.check_portfolio_output(env))
+
+
+@pytest.mark.parametrize("rows,needle", [
+    ([{"chainId": 0, "address": _MOVE_TOKEN}], "depositTo[0].chainId"),
+    ([{"chainId": 1, "address": "0x12"}], "depositTo[0].address"),
+    ([{"chainId": 1}], "depositTo[0].address"),
+    ([{"chainId": 1, "address": _MOVE_TOKEN, "x": 1}], "depositTo[0].x"),
+    ([{"chainId": 1, "address": _MOVE_TOKEN}] * 11, "at most 10"),
+    ("x", "closeOut.depositTo"),
+])
+def test_portfolio_output_rejects_malformed_deposit_to(rows, needle):
+    errors = _moves_errors([], in_transit=0, deposit_to=rows)
+    assert any(needle in e for e in errors), errors
+
+
+def test_a_venue_whose_scripts_never_emit_moves_warns_without_failing(tmp_path):
+    d = _venue_skill(tmp_path)
+    ok, result = validate.validate_skill(d, validate.load_reserved(), json_mode=True, standalone=True)
+    warnings = [w for w in result["warnings"] if "emits moves" in w or "emit moves" in w]
+    assert len(warnings) == 1 and "landing is deprecated" in warnings[0]
+    assert not any("moves" in e for e in result["errors"])
+    (d / "scripts" / "venue.py").write_text('out["closeOut"] = {"moves": []}\n')
+    ok, result = validate.validate_skill(d, validate.load_reserved(), json_mode=True, standalone=True)
+    assert not any("emit moves" in w for w in result["warnings"])
+
+
 def test_portfolio_output_checks_close_out_landing():
     landing = {"chainId": 1, "token": "0xA0b86991c6218b36c1d19D4a2e9Eb0cE3606eB48", "balance": 10.3}
     env = _good_portfolio_envelope()

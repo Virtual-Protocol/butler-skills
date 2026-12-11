@@ -1700,6 +1700,13 @@ def check_venue_close_out(butler, skill_dir: Path, published, issues: Issues) ->
                            "its done envelope; no published script mentions closeOut")
 
 
+def check_venue_moves(skill_dir: Path, published, issues: Issues) -> None:
+    scripts = [rel for rel in published if rel.startswith("scripts/")]
+    if not any("moves" in (skill_dir / rel).read_text(encoding="utf-8", errors="replace") for rel in scripts):
+        issues.warn("metadata.butler.venue", "no published script emits moves: list every unfinished deposit and "
+                    "withdrawal in closeOut.moves so money in transit is counted exactly once (landing is deprecated)")
+
+
 PORTFOLIO_KEYS = ("script", "site", "name", "chains")
 # `icon` is optional: the Butler resolves it to a raw-host URL at the registry's commit and the app
 # loads it from there. The rules are the Butler's own (`isPortfolioIcon`, `ICON_MAX_BYTES`).
@@ -1718,6 +1725,12 @@ CLOSE_OUT_STEP_KEY_RE = re.compile(r"^[a-z][a-z0-9]*(_[a-z0-9]+)*$")
 CLOSE_OUT_STEP_KEY_MAX = 40
 CLOSE_OUT_STEP_LABEL_MAX = 80
 CLOSE_OUT_STEP_STATES = ("done", "current", "pending", "skipped")
+CLOSE_OUT_MAX_MOVES = 50
+CLOSE_OUT_MAX_DEPOSIT_TO = 10
+CLOSE_OUT_MOVE_ID_RE = re.compile(r"^[A-Za-z0-9:_.-]{1,80}$")
+CLOSE_OUT_EVM_ADDRESS_RE = re.compile(r"^0x[0-9a-fA-F]{40}$")
+CLOSE_OUT_BASE58_RE = re.compile(r"^[1-9A-HJ-NP-Za-km-z]{32,44}$")
+CLOSE_OUT_MOVE_SUM_TOLERANCE = 0.01
 PORTFOLIO_MAX_NOTICES = 10
 NOTICE_DUTY_ID_RE = re.compile(r"^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$", re.IGNORECASE)
 NOTICE_SESSION_KEY_PREFIX = "agent:main:bevo:"
@@ -2037,6 +2050,86 @@ def _check_close_out_steps(steps, where: str, errors: list[str]) -> None:
         _check_fields(step, f"{where}[{i}]", spec, errors)
 
 
+def _is_chain_address(v) -> bool:
+    return isinstance(v, str) and bool(CLOSE_OUT_EVM_ADDRESS_RE.match(v) or CLOSE_OUT_BASE58_RE.match(v))
+
+
+def _is_chain_id(v) -> bool:
+    return isinstance(v, int) and not isinstance(v, bool) and v > 0
+
+
+def _iso_instant(v):
+    return datetime.fromisoformat(v.replace("Z", "+00:00"))
+
+
+def _check_close_out_moves(moves, where: str, errors: list[str]) -> None:
+    if not isinstance(moves, list):
+        return
+    if len(moves) > CLOSE_OUT_MAX_MOVES:
+        errors.append(f"{where}: at most {CLOSE_OUT_MAX_MOVES} entries, got {len(moves)}")
+    spec = {
+        "id": (True, lambda v: isinstance(v, str) and bool(CLOSE_OUT_MOVE_ID_RE.match(v)),
+               "a string of 1 to 80 characters from A-Z a-z 0-9 : _ . -"),
+        "dir": (True, lambda v: v in ("in", "out"), '"in" or "out"'),
+        "usd": (True, _nonneg, "a number from 0 to 1e15"),
+        "startedAt": (True, _is_iso, "an ISO-8601 timestamp with offset"),
+        "deliveredAt": (False, _is_iso, "an ISO-8601 timestamp with offset"),
+        "maxFeeUsd": (False, _nonneg, "a number from 0 to 1e15"),
+        "wallet": (False, lambda v: isinstance(v, dict), "an object"),
+        "venue": (False, _str(80), "a non-empty string of at most 80 characters"),
+        "tradeId": (False, _str(120), "a non-empty string of at most 120 characters"),
+        "txHash": (False, _str(200), "a non-empty string of at most 200 characters"),
+    }
+    wallet_spec = {
+        "chainId": (True, _is_chain_id, "a positive whole number"),
+        "token": (True, _is_chain_address, "a 0x address or a base58 mint"),
+        "balance": (True, _nonneg, "a number from 0 to 1e15"),
+        "at": (True, _is_iso, "an ISO-8601 timestamp with offset"),
+        "amount": (False, _nonneg, "a number from 0 to 1e15"),
+    }
+    seen: set[str] = set()
+    for i, move in enumerate(moves[:CLOSE_OUT_MAX_MOVES]):
+        at = f"{where}[{i}]"
+        _check_fields(move, at, spec, errors)
+        if not isinstance(move, dict):
+            continue
+        move_id = move.get("id")
+        if isinstance(move_id, str):
+            if move_id in seen:
+                errors.append(f"{at}.id: duplicate id {move_id!r}")
+            seen.add(move_id)
+        if isinstance(move.get("wallet"), dict):
+            _check_fields(move["wallet"], f"{at}.wallet", wallet_spec, errors)
+        if _is_iso(move.get("startedAt")) and _is_iso(move.get("deliveredAt")):
+            if _iso_instant(move["deliveredAt"]) < _iso_instant(move["startedAt"]):
+                errors.append(f"{at}.deliveredAt: must not be earlier than startedAt")
+
+
+def _check_close_out_deposit_to(rows, where: str, errors: list[str]) -> None:
+    if not isinstance(rows, list):
+        return
+    if len(rows) > CLOSE_OUT_MAX_DEPOSIT_TO:
+        errors.append(f"{where}: at most {CLOSE_OUT_MAX_DEPOSIT_TO} entries, got {len(rows)}")
+    spec = {
+        "chainId": (True, _is_chain_id, "a positive whole number"),
+        "address": (True, _is_chain_address, "a 0x address or a base58 address"),
+    }
+    for i, row in enumerate(rows[:CLOSE_OUT_MAX_DEPOSIT_TO]):
+        _check_fields(row, f"{where}[{i}]", spec, errors)
+
+
+def _check_close_out_moves_sum(close_out: dict, errors: list[str]) -> None:
+    moves = close_out.get("moves")
+    if not isinstance(moves, list) or not all(isinstance(m, dict) and _is_num(m.get("usd")) for m in moves):
+        return
+    total = close_out.get("inTransitUsd")
+    if not _is_num(total):
+        errors.append("closeOut.inTransitUsd: must be a number equal to the sum of closeOut.moves usd")
+        return
+    if abs(sum(m["usd"] for m in moves) - total) > CLOSE_OUT_MOVE_SUM_TOLERANCE:
+        errors.append("closeOut.inTransitUsd: must equal the sum of closeOut.moves usd (within 0.01)")
+
+
 def _check_close_out(close_out, errors: list[str]) -> None:
     usd = _opt(_nonneg)
     _check_fields(close_out, "closeOut", {
@@ -2048,10 +2141,15 @@ def _check_close_out(close_out, errors: list[str]) -> None:
         "holdUntil": (True, _opt(_is_iso), "an ISO-8601 timestamp with offset or null"),
         "steps": (False, lambda v: isinstance(v, list), "an array"),
         "landing": (False, lambda v: isinstance(v, dict), "an object"),
+        "moves": (False, lambda v: isinstance(v, list), "an array"),
+        "depositTo": (False, lambda v: isinstance(v, list), "an array"),
     }, errors)
     if not isinstance(close_out, dict):
         return
     _check_close_out_steps(close_out.get("steps"), "closeOut.steps", errors)
+    _check_close_out_moves(close_out.get("moves"), "closeOut.moves", errors)
+    _check_close_out_deposit_to(close_out.get("depositTo"), "closeOut.depositTo", errors)
+    _check_close_out_moves_sum(close_out, errors)
     if isinstance(close_out.get("landing"), dict):
         _check_fields(close_out["landing"], "closeOut.landing", {
             "chainId": (True, lambda v: isinstance(v, int) and not isinstance(v, bool) and v > 0,
@@ -2928,6 +3026,7 @@ def validate_skill(
         )
         check_money_in_transit(skill_dir, standalone, issues)
         check_venue_close_out(butler, skill_dir, published, issues)
+        check_venue_moves(skill_dir, published, issues)
     if butler and "portfolio" in butler:
         check_skill_portfolio(butler["portfolio"], skill_dir, fm["_body"], issues, published)
     if butler and "templates" in butler:
