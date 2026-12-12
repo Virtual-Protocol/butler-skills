@@ -86,6 +86,7 @@ MAX_DESCRIPTION = 200  # composed into a 280-char field with a settings clause a
 # checkout that breaks any of these before copying a single file).
 MAX_TREE_FILES = 50
 MAX_TREE_BYTES = 1024 * 1024
+MAX_SKILL_REPO_BYTES = 8 * 1024 * 1024
 MAX_NODE_MODULES_BYTES = 150 * 1024 * 1024
 NODE_MODULES_LIMIT_ENV = "BUTLER_SKILLS_MAX_NODE_MODULES_BYTES"
 NPM_CI_TIMEOUT_S = 120
@@ -1687,6 +1688,25 @@ def check_skill_venue(venue, bins, issues: Issues, money_moving=None, published=
         issues.error(field, "precheck and withdraw must differ")
 
 
+def check_venue_close_out(butler, skill_dir: Path, published, issues: Issues) -> None:
+    field = "metadata.butler.venue"
+    if "portfolio" not in butler:
+        issues.warn(field, "precheck is deprecated: declare metadata.butler.portfolio and emit closeOut "
+                           "(with steps) on its done envelope — precheck stays only for older Butler builds")
+        return
+    scripts = [rel for rel in published if rel.startswith("scripts/")]
+    if not any("closeOut" in (skill_dir / rel).read_text(encoding="utf-8", errors="replace") for rel in scripts):
+        issues.warn(field, "precheck is deprecated: the portfolio script should emit closeOut (with steps) on "
+                           "its done envelope; no published script mentions closeOut")
+
+
+def check_venue_moves(skill_dir: Path, published, issues: Issues) -> None:
+    scripts = [rel for rel in published if rel.startswith("scripts/")]
+    if not any("moves" in (skill_dir / rel).read_text(encoding="utf-8", errors="replace") for rel in scripts):
+        issues.warn("metadata.butler.venue", "no published script emits moves: list every unfinished deposit and "
+                    "withdrawal in closeOut.moves so money in transit is counted exactly once (landing is deprecated)")
+
+
 PORTFOLIO_KEYS = ("script", "site", "name", "chains")
 # `icon` is optional: the Butler resolves it to a raw-host URL at the registry's commit and the app
 # loads it from there. The rules are the Butler's own (`isPortfolioIcon`, `ICON_MAX_BYTES`).
@@ -1699,6 +1719,45 @@ PORTFOLIO_SCRIPT_CODES = ("RATE_LIMITED", "VENUE_DOWN", "NO_CREDENTIAL", "CREDEN
 PORTFOLIO_MAX_POSITIONS = 50
 PORTFOLIO_MAX_ORDERS = 50
 PORTFOLIO_MAX_DETAILS = 8
+DISPLAY_LINES_MAX = 8
+DISPLAY_LINE_KINDS = ("usd", "price", "pct", "number", "time", "date", "text")
+DISPLAY_SHOWS = ("card", "sheet", "none")
+DISPLAY_EMPHASES = ("strong", "warn")
+DISPLAY_L10N_LANGS = ("ko", "zh")
+DISPLAY_KEY_RE = re.compile(r"^[a-z][a-z0-9_]*$")
+DISPLAY_DATE_RE = re.compile(r"^\d{4}-\d{2}-\d{2}$")
+DISPLAY_KEY_MAX = 40
+DISPLAY_LABEL_MAX = 40
+DISPLAY_UNIT_MAX = 20
+DISPLAY_TEXT_MAX = 120
+DISPLAY_L10N_MAX = 40
+DISPLAY_TOLERANCE_USD = 0.05
+DISPLAY_TOLERANCE_SHARE = 0.001
+CASH_LINE_KEY = "cash"
+MARGIN_LINE_KEYS = ("cash", "maintenance_margin", "margin_used", "available")
+PORTFOLIO_MAX_CLOSE_OUT_ROWS = 200
+CLOSE_OUT_MAX_STEPS = 20
+CLOSE_OUT_STEP_KEY_RE = re.compile(r"^[a-z][a-z0-9]*(_[a-z0-9]+)*$")
+CLOSE_OUT_STEP_KEY_MAX = 40
+CLOSE_OUT_STEP_LABEL_MAX = 80
+CLOSE_OUT_STEP_STATES = ("done", "current", "pending", "skipped")
+CLOSE_OUT_MAX_MOVES = 50
+CLOSE_OUT_MAX_DEPOSIT_TO = 10
+CLOSE_OUT_MOVE_ID_RE = re.compile(r"^[A-Za-z0-9:_.-]{1,80}$")
+CLOSE_OUT_EVM_ADDRESS_RE = re.compile(r"^0x[0-9a-fA-F]{40}$")
+CLOSE_OUT_BASE58_RE = re.compile(r"^[1-9A-HJ-NP-Za-km-z]{32,44}$")
+CLOSE_OUT_MOVE_SUM_TOLERANCE = 0.01
+PORTFOLIO_MAX_NOTICES = 10
+NOTICE_DUTY_ID_RE = re.compile(r"^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$", re.IGNORECASE)
+NOTICE_SESSION_KEY_PREFIX = "agent:main:bevo:"
+NOTICE_SESSION_KEY_MAX = 200
+NOTICE_KEY_RE = re.compile(r"^[A-Za-z0-9][A-Za-z0-9:._-]*$")
+NOTICE_LANGS = ("en", "ko", "zh")
+NOTICE_KEY_MAX = 80
+NOTICE_SUBJECT_MAX = 120
+NOTICE_TEXT_MAX = 1000
+NOTICE_PUSH_MAX = 120
+NOTICE_PUSH_FIGURES_RE = re.compile(r"[0-9\u0660-\u0669\uff10-\uff19$\u20ac\u00a3\u00a5%\uff04\uff05\uffe5]")
 PORTFOLIO_ORDER_TYPES = ("limit", "stop", "tp", "sl", "other")
 PORTFOLIO_SUBSECTION_RE = re.compile(r"^###[ \t]+Portfolio[ \t]*$", re.MULTILINE)
 
@@ -1907,14 +1966,386 @@ def _is_iso(v) -> bool:
     return True
 
 
+def _is_date(v) -> bool:
+    if not isinstance(v, str) or not DISPLAY_DATE_RE.match(v):
+        return False
+    try:
+        datetime.strptime(v, "%Y-%m-%d")
+    except ValueError:
+        return False
+    return True
+
+
+def _line_value_ok(kind, value) -> bool:
+    if value is None:
+        return True
+    if kind in ("usd", "price", "pct", "number"):
+        return _usd(value)
+    if kind == "time":
+        return _is_iso(value)
+    if kind == "date":
+        return _is_date(value)
+    return isinstance(value, str) and 1 <= len(value) <= DISPLAY_TEXT_MAX
+
+
+def _check_lines(lines, where: str, errors: list[str]) -> None:
+    if not isinstance(lines, list):
+        errors.append(f"{where}: must be an array")
+        return
+    if len(lines) > DISPLAY_LINES_MAX:
+        errors.append(f"{where}: at most {DISPLAY_LINES_MAX} entries, got {len(lines)}")
+    seen: set[str] = set()
+    for i, line in enumerate(lines[:DISPLAY_LINES_MAX]):
+        at = f"{where}[{i}]"
+        if not isinstance(line, dict):
+            errors.append(f"{at}: must be an object")
+            continue
+        for key in line:
+            if key not in ("key", "label", "kind", "value", "unit", "show", "emphasis", "estimate", "l10n"):
+                errors.append(f"{at}.{key}: unknown key")
+        key = line.get("key")
+        if not isinstance(key, str) or not DISPLAY_KEY_RE.match(key) or len(key) > DISPLAY_KEY_MAX:
+            errors.append(f"{at}.key: must match ^[a-z][a-z0-9_]*$ and be at most {DISPLAY_KEY_MAX} characters")
+        elif key in seen:
+            errors.append(f"{at}.key: {key!r} is used twice in this array")
+        else:
+            seen.add(key)
+        if not _str(DISPLAY_LABEL_MAX)(line.get("label")):
+            errors.append(f"{at}.label: must be a non-empty string of at most {DISPLAY_LABEL_MAX} characters")
+        kind = line.get("kind")
+        if kind not in DISPLAY_LINE_KINDS:
+            errors.append(f"{at}.kind: must be one of " + ", ".join(DISPLAY_LINE_KINDS))
+        if "value" not in line:
+            errors.append(f"{at}.value: required field missing")
+        elif kind in DISPLAY_LINE_KINDS and not _line_value_ok(kind, line["value"]):
+            errors.append(f"{at}.value: does not fit kind {kind!r}")
+        if "unit" in line and not _str(DISPLAY_UNIT_MAX)(line["unit"]):
+            errors.append(f"{at}.unit: must be a non-empty string of at most {DISPLAY_UNIT_MAX} characters")
+        if line.get("show") not in DISPLAY_SHOWS:
+            errors.append(f"{at}.show: must be one of " + ", ".join(DISPLAY_SHOWS))
+        if "emphasis" in line and line["emphasis"] not in DISPLAY_EMPHASES:
+            errors.append(f"{at}.emphasis: must be one of " + ", ".join(DISPLAY_EMPHASES))
+        if "estimate" in line and line["estimate"] is not True:
+            errors.append(f"{at}.estimate: must be true when present")
+        if "l10n" in line:
+            l10n = line["l10n"]
+            if not isinstance(l10n, dict):
+                errors.append(f"{at}.l10n: must be an object with ko and/or zh")
+            else:
+                for lang, text in l10n.items():
+                    if lang not in DISPLAY_L10N_LANGS:
+                        errors.append(f"{at}.l10n.{lang}: unknown key")
+                    elif not _str(DISPLAY_L10N_MAX)(text):
+                        errors.append(f"{at}.l10n.{lang}: must be a non-empty string of at most {DISPLAY_L10N_MAX} characters")
+
+
+def _line_figure(lines, key):
+    if not isinstance(lines, list):
+        return None
+    for line in lines:
+        if isinstance(line, dict) and line.get("key") == key and _is_num(line.get("value")):
+            return line["value"]
+    return None
+
+
+def _tolerance(value_usd) -> float:
+    return max(DISPLAY_TOLERANCE_USD, DISPLAY_TOLERANCE_SHARE * abs(value_usd))
+
+
+def _check_display_sums(data, errors: list[str]) -> None:
+    summary = data.get("summary")
+    positions = [p for p in data.get("positions", []) if isinstance(p, dict)]
+    has_summary = isinstance(summary, list) and len(summary) > 0
+    has_position_lines = any(isinstance(p.get("lines"), list) and p["lines"] for p in positions)
+    if not has_summary and not has_position_lines:
+        return
+    value_usd = data.get("valueUsd")
+    if _is_num(value_usd):
+        cash = _line_figure(summary, CASH_LINE_KEY) if has_summary else None
+        values = [p.get("valueUsd") for p in positions]
+        if all(_is_num(v) for v in values):
+            total = (cash or 0) + sum(values)
+            if abs(total - value_usd) > _tolerance(value_usd):
+                errors.append(
+                    f"data.valueUsd: {value_usd} does not equal the cash line plus the positions' valueUsd ({total:.2f})"
+                )
+        else:
+            errors.append("data.positions: every position needs a numeric valueUsd when display lines are present")
+    if not has_summary:
+        return
+    keys = {line.get("key") for line in summary if isinstance(line, dict)}
+    if not keys.intersection(MARGIN_LINE_KEYS):
+        return
+    missing = [k for k in MARGIN_LINE_KEYS if k not in keys]
+    if missing:
+        errors.append("data.summary: a margin venue needs all of " + ", ".join(MARGIN_LINE_KEYS) + "; missing " + ", ".join(missing))
+        return
+    cash = _line_figure(summary, "cash")
+    maintenance = _line_figure(summary, "maintenance_margin")
+    available = _line_figure(summary, "available")
+    if cash is not None and maintenance is not None and available is not None:
+        expected = max(cash - maintenance, 0)
+        if abs(available - expected) > _tolerance(cash):
+            errors.append(f"data.summary: available is {available}, expected max(cash - maintenance_margin, 0) = {expected:.2f}")
+
+
+def _check_i18n(obj, where: str, maximum: int, errors: list[str], no_figures: bool = False) -> None:
+    if not isinstance(obj, dict):
+        errors.append(f"{where}: must be an object with {', '.join(NOTICE_LANGS)}")
+        return
+    for lang in obj:
+        if lang not in NOTICE_LANGS:
+            errors.append(f"{where}.{lang}: unknown key")
+    for lang in NOTICE_LANGS:
+        v = obj.get(lang)
+        if lang not in obj:
+            errors.append(f"{where}.{lang}: required field missing")
+        elif not _str(maximum)(v):
+            errors.append(f"{where}.{lang}: must be a non-empty string of at most {maximum} characters")
+        elif no_figures and NOTICE_PUSH_FIGURES_RE.search(v):
+            errors.append(f"{where}.{lang}: must not contain digits or currency signs")
+
+
+def _check_placed_from(v, where: str, errors: list[str]) -> None:
+    if v is None:
+        return
+    if not isinstance(v, dict) or len(v) != 1:
+        errors.append(f"{where}: must be null or an object with exactly one of dutyId, sessionKey")
+        return
+    key, val = next(iter(v.items()))
+    if key == "dutyId":
+        if not isinstance(val, str) or not NOTICE_DUTY_ID_RE.match(val):
+            errors.append(f"{where}.dutyId: must be a canonical UUID")
+    elif key == "sessionKey":
+        if (not isinstance(val, str) or not (1 <= len(val) <= NOTICE_SESSION_KEY_MAX)
+                or not val.startswith(NOTICE_SESSION_KEY_PREFIX)):
+            errors.append(f"{where}.sessionKey: must be a string of 1 to {NOTICE_SESSION_KEY_MAX} characters starting {NOTICE_SESSION_KEY_PREFIX}")
+    else:
+        errors.append(f"{where}.{key}: unknown key")
+
+
+def _check_notices(notices, errors: list[str]) -> None:
+    if not isinstance(notices, list):
+        errors.append("envelope.notices: must be an array")
+        return
+    if len(notices) > PORTFOLIO_MAX_NOTICES:
+        errors.append(f"envelope.notices: at most {PORTFOLIO_MAX_NOTICES} entries, got {len(notices)}")
+    seen: set = set()
+    for i, n in enumerate(notices[:PORTFOLIO_MAX_NOTICES]):
+        where = f"envelope.notices[{i}]"
+        if not isinstance(n, dict):
+            errors.append(f"{where}: must be an object")
+            continue
+        for key in n:
+            if key not in ("key", "subject", "text", "push", "expiresAt", "placedFrom"):
+                errors.append(f"{where}.{key}: unknown key")
+        k = n.get("key")
+        if not isinstance(k, str) or not (1 <= len(k) <= NOTICE_KEY_MAX) or not NOTICE_KEY_RE.match(k):
+            errors.append(f"{where}.key: must match {NOTICE_KEY_RE.pattern} and be at most {NOTICE_KEY_MAX} characters")
+        elif k in seen:
+            errors.append(f"{where}.key: duplicate key {k!r}")
+        else:
+            seen.add(k)
+        if "subject" not in n:
+            errors.append(f"{where}.subject: required field missing")
+        elif not _opt(_str(NOTICE_SUBJECT_MAX))(n["subject"]):
+            errors.append(f"{where}.subject: must be a non-empty string of at most {NOTICE_SUBJECT_MAX} characters or null")
+        _check_i18n(n.get("text"), f"{where}.text", NOTICE_TEXT_MAX, errors)
+        if "push" not in n:
+            errors.append(f"{where}.push: required field missing")
+        elif n["push"] is not None:
+            _check_i18n(n["push"], f"{where}.push", NOTICE_PUSH_MAX, errors, no_figures=True)
+        if "expiresAt" not in n:
+            errors.append(f"{where}.expiresAt: required field missing")
+        elif not _opt(_is_iso)(n["expiresAt"]):
+            errors.append(f"{where}.expiresAt: must be an ISO-8601 timestamp or null")
+        if "placedFrom" in n:
+            _check_placed_from(n["placedFrom"], f"{where}.placedFrom", errors)
+
+
+def _check_close_out_steps(steps, where: str, errors: list[str]) -> None:
+    if not isinstance(steps, list):
+        return
+    if len(steps) > CLOSE_OUT_MAX_STEPS:
+        errors.append(f"{where}: at most {CLOSE_OUT_MAX_STEPS} entries, got {len(steps)}")
+    usd = _opt(_nonneg)
+    spec = {
+        "key": (True, lambda v: isinstance(v, str) and len(v) <= CLOSE_OUT_STEP_KEY_MAX
+                and bool(CLOSE_OUT_STEP_KEY_RE.match(v)),
+                f"a snake_case string of at most {CLOSE_OUT_STEP_KEY_MAX} characters"),
+        "label": (True, _str(CLOSE_OUT_STEP_LABEL_MAX),
+                  f"a non-empty string of at most {CLOSE_OUT_STEP_LABEL_MAX} characters"),
+        "state": (True, lambda v: v in CLOSE_OUT_STEP_STATES, " | ".join(CLOSE_OUT_STEP_STATES)),
+        "usd": (False, usd, "a number from 0 to 1e15 or null"),
+        "count": (False, _opt(lambda v: isinstance(v, int) and not isinstance(v, bool) and 0 <= v <= PORTFOLIO_BOUND),
+                  "a whole number from 0 or null"),
+        "reason": (False, _opt(lambda v: isinstance(v, str) and len(v) <= CLOSE_OUT_STEP_KEY_MAX
+                               and bool(CLOSE_OUT_STEP_KEY_RE.match(v))),
+                   f"a snake_case string of at most {CLOSE_OUT_STEP_KEY_MAX} characters or null"),
+        "holdUntil": (False, _opt(_is_iso), "an ISO-8601 timestamp with offset or null"),
+        "since": (False, _opt(_is_iso), "an ISO-8601 timestamp with offset or null"),
+    }
+    for i, step in enumerate(steps[:CLOSE_OUT_MAX_STEPS]):
+        _check_fields(step, f"{where}[{i}]", spec, errors)
+
+
+def _is_chain_address(v) -> bool:
+    return isinstance(v, str) and bool(CLOSE_OUT_EVM_ADDRESS_RE.match(v) or CLOSE_OUT_BASE58_RE.match(v))
+
+
+def _is_chain_id(v) -> bool:
+    return isinstance(v, int) and not isinstance(v, bool) and v > 0
+
+
+def _iso_instant(v):
+    return datetime.fromisoformat(v.replace("Z", "+00:00"))
+
+
+def _check_close_out_moves(moves, where: str, errors: list[str]) -> None:
+    if not isinstance(moves, list):
+        return
+    if len(moves) > CLOSE_OUT_MAX_MOVES:
+        errors.append(f"{where}: at most {CLOSE_OUT_MAX_MOVES} entries, got {len(moves)}")
+    spec = {
+        "id": (True, lambda v: isinstance(v, str) and bool(CLOSE_OUT_MOVE_ID_RE.match(v)),
+               "a string of 1 to 80 characters from A-Z a-z 0-9 : _ . -"),
+        "dir": (True, lambda v: v in ("in", "out"), '"in" or "out"'),
+        "usd": (True, _nonneg, "a number from 0 to 1e15"),
+        "startedAt": (True, _is_iso, "an ISO-8601 timestamp with offset"),
+        "deliveredAt": (False, _is_iso, "an ISO-8601 timestamp with offset"),
+        "maxFeeUsd": (False, _nonneg, "a number from 0 to 1e15"),
+        "wallet": (False, lambda v: isinstance(v, dict), "an object"),
+        "venue": (False, lambda v: isinstance(v, str) and len(v) <= 32 and bool(VENUE_ID_RE.match(v)),
+                  "a venue id: lowercase letters and digits joined by single hyphens, at most 32 characters"),
+        "tradeId": (False, _str(120), "a non-empty string of at most 120 characters"),
+        "txHash": (False, _str(120), "a non-empty string of at most 120 characters"),
+    }
+    wallet_spec = {
+        "chainId": (True, _is_chain_id, "a positive whole number"),
+        "token": (True, _is_chain_address, "a 0x address or a base58 mint"),
+        "balance": (True, _nonneg, "a number from 0 to 1e15"),
+        "at": (True, _is_iso, "an ISO-8601 timestamp with offset"),
+        "amount": (False, _nonneg, "a number from 0 to 1e15"),
+    }
+    seen: set[str] = set()
+    for i, move in enumerate(moves[:CLOSE_OUT_MAX_MOVES]):
+        at = f"{where}[{i}]"
+        _check_fields(move, at, spec, errors)
+        if not isinstance(move, dict):
+            continue
+        move_id = move.get("id")
+        if isinstance(move_id, str):
+            if move_id in seen:
+                errors.append(f"{at}.id: duplicate id {move_id!r}")
+            seen.add(move_id)
+        if isinstance(move.get("wallet"), dict):
+            _check_fields(move["wallet"], f"{at}.wallet", wallet_spec, errors)
+        if _is_iso(move.get("startedAt")) and _is_iso(move.get("deliveredAt")):
+            if _iso_instant(move["deliveredAt"]) < _iso_instant(move["startedAt"]):
+                errors.append(f"{at}.deliveredAt: must not be earlier than startedAt")
+
+
+def _check_close_out_deposit_to(rows, where: str, errors: list[str]) -> None:
+    if not isinstance(rows, list):
+        return
+    if len(rows) > CLOSE_OUT_MAX_DEPOSIT_TO:
+        errors.append(f"{where}: at most {CLOSE_OUT_MAX_DEPOSIT_TO} entries, got {len(rows)}")
+    spec = {
+        "chainId": (True, _is_chain_id, "a positive whole number"),
+        "address": (True, _is_chain_address, "a 0x address or a base58 address"),
+    }
+    for i, row in enumerate(rows[:CLOSE_OUT_MAX_DEPOSIT_TO]):
+        _check_fields(row, f"{where}[{i}]", spec, errors)
+
+
+def _check_close_out_moves_sum(close_out: dict, errors: list[str]) -> None:
+    moves = close_out.get("moves")
+    if not isinstance(moves, list) or not all(isinstance(m, dict) and _is_num(m.get("usd")) for m in moves):
+        return
+    total = close_out.get("inTransitUsd")
+    if not _is_num(total):
+        errors.append("closeOut.inTransitUsd: must be a number equal to the sum of usd over closeOut.moves without deliveredAt")
+        return
+    undelivered = sum(m["usd"] for m in moves if "deliveredAt" not in m)
+    if abs(undelivered - total) > CLOSE_OUT_MOVE_SUM_TOLERANCE:
+        errors.append("closeOut.inTransitUsd: must equal the sum of usd over closeOut.moves without deliveredAt "
+                      "(within 0.01)")
+
+
+def _check_close_out(close_out, errors: list[str]) -> None:
+    usd = _opt(_nonneg)
+    _check_fields(close_out, "closeOut", {
+        "freeUsd": (True, usd, "a number from 0 to 1e15 or null"),
+        "inTransitUsd": (True, usd, "a number from 0 to 1e15 or null"),
+        "positions": (True, lambda v: isinstance(v, list), "an array"),
+        "orders": (True, lambda v: isinstance(v, list), "an array"),
+        "held": (True, lambda v: isinstance(v, list), "an array"),
+        "holdUntil": (True, _opt(_is_iso), "an ISO-8601 timestamp with offset or null"),
+        "steps": (False, lambda v: isinstance(v, list), "an array"),
+        "landing": (False, lambda v: isinstance(v, dict), "an object"),
+        "moves": (False, lambda v: isinstance(v, list), "an array"),
+        "depositTo": (False, lambda v: isinstance(v, list), "an array"),
+    }, errors)
+    if not isinstance(close_out, dict):
+        return
+    _check_close_out_steps(close_out.get("steps"), "closeOut.steps", errors)
+    _check_close_out_moves(close_out.get("moves"), "closeOut.moves", errors)
+    _check_close_out_deposit_to(close_out.get("depositTo"), "closeOut.depositTo", errors)
+    _check_close_out_moves_sum(close_out, errors)
+    if isinstance(close_out.get("landing"), dict):
+        _check_fields(close_out["landing"], "closeOut.landing", {
+            "chainId": (True, lambda v: isinstance(v, int) and not isinstance(v, bool) and v > 0,
+                        "a positive whole number"),
+            "token": (True, lambda v: isinstance(v, str) and bool(re.fullmatch(r"0x[0-9a-fA-F]{40}", v)),
+                      "a 0x address"),
+            "balance": (True, _nonneg, "a number from 0 to 1e15"),
+        }, errors)
+    row_specs = {
+        "positions": {
+            "key": (True, _str(120), "a non-empty string of at most 120 characters"),
+            "title": (True, _str(200), "a non-empty string of at most 200 characters"),
+            "valueUsd": (True, usd, "a number from 0 to 1e15 or null"),
+            "size": (True, _opt(_usd), "a number within +-1e15 or null"),
+            "fairPrice": (True, usd, "a number from 0 to 1e15 or null"),
+            "fairSource": (True, lambda v: v in ("mark", "mid", None), '"mark", "mid" or null'),
+            "closePrice": (True, usd, "a number from 0 to 1e15 or null"),
+            "entryPrice": (True, usd, "a number from 0 to 1e15 or null"),
+            "expiresAt": (True, _opt(_is_iso), "an ISO-8601 timestamp with offset or null"),
+            "closable": (True, lambda v: isinstance(v, bool), "true or false"),
+        },
+        "orders": {
+            "key": (True, _str(120), "a non-empty string of at most 120 characters"),
+            "title": (True, _str(200), "a non-empty string of at most 200 characters"),
+            "reservedUsd": (True, usd, "a number from 0 to 1e15 or null"),
+        },
+        "held": {
+            "key": (True, _str(120), "a non-empty string of at most 120 characters"),
+            "title": (True, _str(200), "a non-empty string of at most 200 characters"),
+            "valueUsd": (True, usd, "a number from 0 to 1e15 or null"),
+        },
+    }
+    for name, spec in row_specs.items():
+        rows = close_out.get(name)
+        if not isinstance(rows, list):
+            continue
+        if len(rows) > PORTFOLIO_MAX_CLOSE_OUT_ROWS:
+            errors.append(f"closeOut.{name}: at most {PORTFOLIO_MAX_CLOSE_OUT_ROWS} entries, got {len(rows)}")
+        for i, row in enumerate(rows[:PORTFOLIO_MAX_CLOSE_OUT_ROWS]):
+            _check_fields(row, f"closeOut.{name}[{i}]", spec, errors)
+
+
 def check_portfolio_output(envelope) -> list[str]:
     """A captured stdout of a portfolio script against `portfolio/v1`: the envelope
     {ok, status, data, error}, and for `done` a Portfolio within the caps."""
     errors: list[str] = []
     if not isinstance(envelope, dict):
         return ["envelope: must be a JSON object"]
+    done = envelope.get("ok") is True and envelope.get("status") == "done"
+    allowed = ("ok", "status", "data", "error") + (
+        ("notices", "awakeUntil", "closeOut") if done else ("knownAccount",) if envelope.get("ok") is False else ()
+    )
     for key in envelope:
-        if key not in ("ok", "status", "data", "error"):
+        if key not in allowed:
             errors.append(f"envelope.{key}: unknown key")
     ok = envelope.get("ok")
     if not isinstance(ok, bool):
@@ -1928,6 +2359,8 @@ def check_portfolio_output(envelope) -> list[str]:
             "message": (True, lambda v: isinstance(v, str) and len(v) <= 200, "a string of at most 200 characters"),
             "hint": (False, lambda v: isinstance(v, str), "a string"),
         }, errors)
+        if "knownAccount" in envelope and not isinstance(envelope["knownAccount"], bool):
+            errors.append("envelope.knownAccount: must be true or false")
         if envelope.get("status") not in (None, "error"):
             errors.append('envelope.status: must be "error" or absent when ok is false')
         if envelope.get("data") is not None:
@@ -1951,10 +2384,19 @@ def check_portfolio_output(envelope) -> list[str]:
         "availableUsd": (True, _opt(_usd), "a number within +-1e15 or null"),
         "positions": (True, lambda v: isinstance(v, list), "an array"),
         "orders": (True, _opt(lambda v: isinstance(v, list)), "an array or null"),
+        "summary": (False, lambda v: isinstance(v, list), "an array"),
     }, errors)
+    if "notices" in envelope:
+        _check_notices(envelope["notices"], errors)
+    if "awakeUntil" in envelope and not _opt(_is_iso)(envelope["awakeUntil"]):
+        errors.append("envelope.awakeUntil: must be an ISO-8601 timestamp or null")
+    if "closeOut" in envelope:
+        _check_close_out(envelope["closeOut"], errors)
     data = envelope.get("data")
     if not isinstance(data, dict):
         return errors
+    if isinstance(data.get("summary"), list):
+        _check_lines(data["summary"], "data.summary", errors)
     positions = data.get("positions")
     if isinstance(positions, list):
         if len(positions) > PORTFOLIO_MAX_POSITIONS:
@@ -1973,7 +2415,10 @@ def check_portfolio_output(envelope) -> list[str]:
                 "valueUsd": (True, _opt(_usd), "a number within +-1e15 or null"),
                 "pnlUsd": (True, _opt(_usd), "a number within +-1e15 or null"),
                 "details": (False, lambda v: isinstance(v, list), "an array"),
+                "lines": (False, lambda v: isinstance(v, list), "an array"),
             }, errors)
+            if isinstance(p, dict) and isinstance(p.get("lines"), list):
+                _check_lines(p["lines"], f"{where}.lines", errors)
             details = p.get("details") if isinstance(p, dict) else None
             if isinstance(details, list):
                 if len(details) > PORTFOLIO_MAX_DETAILS:
@@ -1983,6 +2428,7 @@ def check_portfolio_output(envelope) -> list[str]:
                         "label": (True, _str(40), "a non-empty string of at most 40 characters"),
                         "value": (True, _str(120), "a non-empty string of at most 120 characters"),
                     }, errors)
+    _check_display_sums(data, errors)
     orders = data.get("orders")
     if isinstance(orders, list):
         if len(orders) > PORTFOLIO_MAX_ORDERS:
@@ -2068,8 +2514,11 @@ def check_skill_layout(skill_dir: Path, issues: Issues) -> None:
                     )
     if count > MAX_TREE_FILES:
         issues.error("layout", f"{count} files, must be <= {MAX_TREE_FILES}")
-    if total > MAX_TREE_BYTES:
-        issues.error("layout", f"{total} bytes in total, must be <= {MAX_TREE_BYTES}")
+    published = sum((skill_dir / rel).stat().st_size for rel in skill_published_files(skill_dir))
+    if published > MAX_TREE_BYTES:
+        issues.error("layout", f"{published} bytes published, must be <= {MAX_TREE_BYTES}")
+    if total > MAX_SKILL_REPO_BYTES:
+        issues.error("layout", f"{total} bytes in total, must be <= {MAX_SKILL_REPO_BYTES}")
     check_node_manifests(skill_dir, issues)
     if (skill_dir / "duty.py").exists():
         issues.error(
@@ -2089,6 +2538,44 @@ def check_skill_layout(skill_dir: Path, issues: Issues) -> None:
     readme = skill_dir / "README.md"
     if readme.is_file() and not readme.read_text(encoding="utf-8", errors="replace").strip():
         issues.error("README.md", "must not be empty")
+
+
+MONEY_IN_TRANSIT_HEADING = re.compile(r"^##\s+Money in transit\s*$", re.I | re.M)
+MONEY_IN_TRANSIT_COLUMNS = 4
+
+
+def check_money_in_transit(skill_dir: Path, standalone: bool, issues: Issues) -> None:
+    """A venue skill's README answers, per direction, how money that left one side and has not
+    reached the other is recorded and proven: a "Money in transit" table with a Deposit row and a
+    Withdrawal row, each naming who sends it, how long it takes and how it is seen to land. An
+    error in the skill's own CI; a warning when the hub republishes tags cut before this rule."""
+    report = issues.error if standalone else issues.warn
+    readme = skill_dir / "README.md"
+    text = readme.read_text(encoding="utf-8", errors="replace") if readme.is_file() else ""
+    head = MONEY_IN_TRANSIT_HEADING.search(text)
+    if not head:
+        report("README.md", "a venue skill needs a \"## Money in transit\" section with a Deposit row "
+               "and a Withdrawal row (SKILL_STANDARD.md, Money on its way counts)")
+        return
+    rest = text[head.end():]
+    nxt = re.search(r"^##\s", rest, re.M)
+    section = rest[: nxt.start()] if nxt else rest
+    rows = []
+    for line in section.splitlines():
+        line = line.strip()
+        if not line.startswith("|"):
+            continue
+        cells = [c.strip() for c in line.strip("|").split("|")]
+        if cells and not set(cells[0]) <= set("-: "):
+            rows.append(cells)
+    for direction in ("deposit", "withdraw"):
+        row = next((r for r in rows if r[0].lstrip("*_ ").lower().startswith(direction)), None)
+        if row is None:
+            report("README.md", f"Money in transit: no row starting \"{direction.capitalize()}\" — every "
+                   "venue skill answers for both directions, \"none\" only with the reason")
+        elif len(row) < MONEY_IN_TRANSIT_COLUMNS or not all(row[:MONEY_IN_TRANSIT_COLUMNS]):
+            report("README.md", f"Money in transit: the {direction} row needs {MONEY_IN_TRANSIT_COLUMNS} "
+                   "filled cells: flow, who sends it, how long it takes, how the skill knows it landed")
 
 
 def check_node_manifests(skill_dir: Path, issues: Issues) -> None:
@@ -2686,6 +3173,9 @@ def validate_skill(
         check_skill_venue(
             butler["venue"], butler["requires"]["bins"], issues, money_moving, published
         )
+        check_money_in_transit(skill_dir, standalone, issues)
+        check_venue_close_out(butler, skill_dir, published, issues)
+        check_venue_moves(skill_dir, published, issues)
     if butler and "portfolio" in butler:
         check_skill_portfolio(butler["portfolio"], skill_dir, fm["_body"], issues, published)
     if butler and "templates" in butler:

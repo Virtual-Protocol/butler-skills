@@ -19,7 +19,7 @@
     {
       "name": "ondoperps-xyz",
       "repo": "https://github.com/Virtual-Protocol/butler-skill-ondoperps-xyz",
-      "ref": "v0.1.0"
+      "ref": "v0.2.0"
     },
     {
       "name": "options-trading",
@@ -29,12 +29,12 @@
     {
       "name": "outcome-xyz",
       "repo": "https://github.com/Virtual-Protocol/butler-skill-outcome-xyz",
-      "ref": "v2.4.0"
+      "ref": "v2.6.0"
     },
     {
       "name": "papertrade-xyz",
       "repo": "https://github.com/Virtual-Protocol/butler-skill-papertrade-xyz",
-      "ref": "v2.0.0"
+      "ref": "v2.1.0"
     },
     {
       "name": "pearl-prl",

@@ -72,7 +72,8 @@ tells a skill from a template by itself — there is no flag.
 | Rule | Limit |
 | --- | --- |
 | Regular files in the tree | <= 50 (`.git` and `__pycache__` excluded) |
-| Total bytes | <= 1 MB |
+| Published bytes (SKILL.md, `references/`, `scripts/`, package manifests: what reaches the Butler) | <= 1 MB |
+| Total bytes in the repo (tests, templates, assets included) | <= 8 MB |
 | Symlinks | none, anywhere |
 | Nested repositories / submodules | none — no `.gitmodules`, no `.git` below the top level |
 
@@ -161,23 +162,36 @@ The ids `hyperliquid-perp` and `hyperliquid-spot` are reserved: bevo-server owns
 
 `--walletid` is the Butler wallet's id, the one bevo-server signs with; `--address` is its public address, for reads.
 
+**precheck is deprecated.** A new or updated venue skill declares `portfolio` and emits `closeOut` (with `steps`) on its `done` envelope; that is what the Butler reads. `precheck` stays only as the thin wrapper over the same function (below) for older Butler builds, and is removed once every listed venue skill emits `closeOut`. `validate.py` warns when a skill with `venue` has no `portfolio` or no published script that emits `closeOut`.
+
 **precheck output:**
 
 `{"venue","readable":bool,"reason":str|null,"freeUsd":num,"inTransitUsd":num,"positions":[{"key","title","valueUsd":num|null,"closable":bool}],"orders":[{"key","title","reservedUsd":num|null}],"held"?:[{"key","title","valueUsd":num|null}]}`
 
 Amounts are USD and at least 0. The venue is **unreadable** on any of: a non-zero exit, a timeout, bad JSON, `venue` not equal to `id`, `readable:false`, or `freeUsd` / `inTransitUsd` missing or negative. It is **empty** when it is readable, has no positions, no orders, and both amounts are under 0.01. Unreadable never counts as empty.
 
-A venue that lives inside another venue's account (Outcome inside Hyperliquid, say) reports in `freeUsd` only the cash that is its own, and 0 for the shared account's cash, so a teardown never counts the same dollars twice. Its withdraw likewise moves no cash: that belongs to the shared account's venue.
+**Money on its way counts.** `inTransitUsd` (the sum of `usd` over the moves without `deliveredAt`) holds every deposit the venue has not credited yet and every withdrawal that has not landed in the wallet yet; a delete waits for it. A skill records each deposit and withdrawal it submits (amount, time, the venue's id for it) the moment the venue accepts it, in a file under `$HOME`, so the chat path and the teardown path share one record. A record is settled when either source confirms it: the money seen on-chain (a token transfer from the venue's payout address, the amount within the venue's fee of what was asked), or the venue's own history marking it final. With no record (lost or never written), the venue's own history of the last 24 h stands in: anything not final counts. A record the venue marks failed, or one still unconfirmed past the venue's normal time plus margin (Derive: 1 h), makes the venue unreadable with a reason that names the amount and when it left. Both sources failing while a record is open is unreadable too, never 0. The payout addresses, status names and time limit are the skill's own, and every venue skill documents them in a "Money in transit" section of its README: which of its flows leave money in transit (deposit, withdrawal, bridge, settlement), how long each normally takes, and how the skill tells when each one has landed (the venue API it reads, or the on-chain transfer it matches).
+
+**Both directions, from the code.** The "Money in transit" section is a table with one row per flow and at least a `Deposit` row and a `Withdrawal` row, each with four filled cells: the flow, who sends it (the command, and whether a duty's own run sends it too), how long it normally takes, and how the skill knows it landed. Fill it from the code, not from memory: list every call in the skill and its duty templates that moves money into or out of the venue (`acp trade`, `bevo-wallet`, the venue's own deposit and withdraw calls) and give each one a row. A row says "none" only when no such call exists, and says why. `validate.py` fails a skill's own CI when either row is missing.
+
+| Flow | Sent by | Normally takes | How the skill knows it landed |
+| --- | --- | --- | --- |
+| Deposit (USDC bridged to the venue's deposit address) | `deposit` in chat; the duty's first run | minutes | the venue's balance rises by the amount, less its fee |
+| Withdrawal (to the wallet) | `withdraw`; the teardown's `withdraw --all` | ~10 min | a USDC transfer from the payout address, or the venue's history marks it final | The surest proof wins: a transaction hash the venue hands back for the payout, checked on-chain, beats a transfer matched by amount and time, which beats the venue's status alone. A transfer that proved one record never proves another.
+
+A venue that lives inside another venue's account (Outcome inside Hyperliquid, say) reports in `freeUsd` only the cash that is its own, and 0 for the shared account's cash, so a teardown never counts the same dollars twice. Its withdraw likewise moves no cash: that belongs to the shared account's venue. The same rule holds for `closeOut.freeUsd` and for a portfolio's `availableUsd`.
 
 A `key` names the thing itself, not the skill's view of it. Orders and tokens that live on Hyperliquid use Hyperliquid's own ids: an order is `oid:<order id>`, a spot token or outcome share is `spot:<coin>` (`spot:#114930`). bevo-server reads the same wallet's Hyperliquid orders and tokens under those keys, and a delete's summary counts one key once; any other key shows the same order or bet twice.
 
-precheck may also report `held` rows, `"held":[{"key","title","valueUsd":num|null}]` (at most 200): value kept in the wallet that never blocks a delete. precheck depends on no installed package (no `node_modules`, no pip dependency) and gets no signer. withdraw signs only as the wallet the Butler pins with `--walletid` / `--address`, never the owner's main wallet. A venue `id` never changes once published.
+precheck may also report `held` rows, `"held":[{"key","title","valueUsd":num|null}]` (at most 200): value kept in the wallet that never blocks a delete. It may also report `steps`, the same rows as `closeOut.steps` (below), and `moves` and `depositTo`, the same as in `closeOut` (see Moves below). precheck depends on no installed package (no `node_modules`, no pip dependency) and gets no signer. withdraw signs only as the wallet the Butler pins with `--walletid` / `--address`, never the owner's main wallet. A venue `id` never changes once published.
 
-**withdraw behaviour:** `--cash` cancels every open order and returns all free venue cash to the same sub-wallet on-chain. `--all` additionally market-closes every position first. It is idempotent and re-runnable, and it never sends to any address but the same sub-wallet.
+**withdraw behaviour:** `--cash` cancels every open order and returns all free venue cash to the same sub-wallet on-chain. `--all` additionally closes every position first, at a fair price (below), and takes the cash out only once every position and order is gone: while anything is kept or pending, the cash stays at the venue and is reported `pending`, so the fee is paid once and a cross-margin position never loses its cushion. It is idempotent and re-runnable, and it never sends to any address but the same sub-wallet.
+
+**Closing at a fair price (`--all`).** A position is closed when its close price is within 10% of its fair value, or costs at most $1 more than fair value for the whole position; the order carries that bound, so a book that moves cannot fill it worse. Prices are per unit, times the position's size. The close price is the side of the book the close trades against (a short buys back at the best ask, a long sells at the best bid), and that side must hold the whole size. Fair value is the venue's own mark price where it publishes one, otherwise the midpoint of the best bid and best ask; with one side of the book empty there is no fair value. A position the rule does not close is `kept` with reason `price_too_far` or `no_counterparty`, and the Butler's next teardown pass tries again. A position that cannot be closed at all before it settles (an expired option awaiting settlement) is `kept` with `position_kept`. The entry price never decides a close. The thresholds are the same for every skill.
 
 **withdraw output:**
 
-`{"venue","mode":"all"|"cash","moved":[{key,title,valueUsd,txHash|null}],"pending":[{key,title,valueUsd,approvalId|null}],"kept":[{key,title,valueUsd,"reason":"position_kept"|"not_closable"|"close_failed"|"below_minimum"|"refused"|"unreadable"}]}`
+`{"venue","mode":"all"|"cash","moved":[{key,title,valueUsd,txHash|null}],"pending":[{key,title,valueUsd,approvalId|null}],"kept":[{key,title,valueUsd,"reason":"position_kept"|"not_closable"|"close_failed"|"price_too_far"|"no_counterparty"|"below_minimum"|"refused"|"unreadable"}]}`
 
 ### Optional: `templates`
 
@@ -223,7 +237,8 @@ The body must also contain a `### Portfolio` subsection (a subsection, so the se
 - say what `valueUsd` counts, and what it leaves to the wallet's own figures;
 - say what each position and order field means at this venue;
 - list the error codes the script uses;
-- tell chat how to answer "my positions on X": read the stored rows, or run the same script with `--address`.
+- tell chat how to answer "my positions on X": read the stored rows, or run the same script with `--address`;
+- say which events produce a notice (or that none do), and what silences each.
 
 **Command line.** The runtime is chosen by the file extension:
 
@@ -249,12 +264,87 @@ Error codes a script emits: `RATE_LIMITED`, `VENUE_DOWN`, `NO_CREDENTIAL`, `CRED
 
 ```
 { wallet, asOf (ISO-8601), currency: "USD", valueUsd (>= 0), availableUsd: number|null,
-  positions: Position[] (at most 50), orders: Order[]|null (at most 50) }
+  positions: Position[] (at most 50), orders: Order[]|null (at most 50), summary?: Line[] (at most 8) }
 Position = {id, market, outcome|null, side, size, unit, entryPrice|null, markPrice|null,
-            valueUsd|null, pnlUsd|null, details?: [{label, value}] (at most 8)}
+            valueUsd|null, pnlUsd|null, lines?: Line[] (at most 8),
+            details?: [{label, value}] (at most 8, deprecated)}
 Order    = {id, market, outcome|null, side: "buy"|"sell", type: "limit"|"stop"|"tp"|"sl"|"other",
             price|null, size, unit, filled|null, reservedUsd|null, placedAt (ISO-8601)|null}
 ```
+
+**Display (`summary`, `lines`).** A venue may tell the app how to show its account and each position as `Line` rows, so the app needs no venue-specific code. `data.summary` describes the account; `data.positions[].lines` describes one position. A skill that sends none changes nothing: the app shows its default rows.
+
+```
+Line = {key: ^[a-z][a-z0-9_]*$ (at most 40, unique within its array), label: 1-40 characters (English),
+        kind: "usd"|"price"|"pct"|"number"|"time"|"date"|"text", value, unit?: 1-20 characters,
+        show: "card"|"sheet"|"none", emphasis?: "strong"|"warn", estimate?: true,
+        l10n?: {ko?: 1-40 characters, zh?: 1-40 characters}}
+```
+
+- `value` by `kind`: `usd`, `price`, `pct` and `number` are finite numbers within +-1e15 or null; `time` is ISO 8601 with an offset or null; `date` is `YYYY-MM-DD` or null; `text` is 1 to 120 characters or null. A null value is not shown.
+- At most 8 lines per array; the array order is the display order. `show` says where a line appears: `card` (on the venue's row or card), `sheet` (only once the owner opens the venue) or `none` (never shown, kept for arithmetic). `estimate: true` marks a figure that is an estimate. `l10n` holds translations of `label`, Korean and Chinese only; any other language key is rejected.
+- Known keys. Summary: `cash`, `maintenance_margin`, `margin_used`, `available`, `initial_margin`. Position: `buyback_now`, `premium_received`, `paid`, `expires`. For a known key the app uses its own translated label; otherwise it uses `l10n[lang]`, then `label`.
+- `pct` is percentage points: 29.7 means 29.7%.
+
+Five rules, checked by bevo-server where a reading arrives and by `validate.py` here (a failure drops only the display, never the money figures):
+1. **Adds up.** `valueUsd` equals the `cash` line (0 when there is none) plus the sum of the positions' `valueUsd`, within the tolerance below. A position with a null `valueUsd` fails this check.
+2. **Two reads agree.** The reading's `valueUsd` agrees, within the tolerance, with the account value the same venue reported in its close-out entry, or with that value plus the money the venue holds in transit.
+3. **Arithmetic on its own figures.** A line is arithmetic on the figures of the thing it describes: account figures for a summary line, that one position's figures for a position line. Never a figure borrowed from another position or another venue, and never a guess.
+4. **Margin venues.** If a summary has any of `cash`, `maintenance_margin`, `margin_used`, `available`, it has all four, and `available` = max(`cash` - `maintenance_margin`, 0). Only `validate.py` enforces this.
+5. **Caps.** The caps in the table below; a line that breaks one is not shown.
+
+The tolerance for the sums is max($0.05, 0.1% of `valueUsd`). `details` stays valid for one more release and is then removed; a skill sends `lines` and may keep `details` meanwhile.
+
+**Close-out view (`closeOut`, optional).** On a `done` envelope for a wallet, the script may add a top-level `closeOut` next to `data` (the Platforms sync body never carries it). It is the same view `venue.precheck` prints, with the fair-price detail a close needs:
+
+```
+closeOut = { freeUsd: number|null, inTransitUsd: number|null,
+             positions: [{key, title, valueUsd|null, size|null, fairPrice|null, fairSource: "mark"|"mid"|null,
+                          closePrice|null, entryPrice|null, expiresAt: ISO-8601 with offset|null, closable: bool}],
+             orders: [{key, title, reservedUsd|null}],
+             held: [{key, title, valueUsd|null}],
+             holdUntil: ISO-8601 with offset|null,
+             steps?: [{key, label, state: "done"|"current"|"pending"|"skipped",
+                       usd?: number|null, count?: int|null, reason?: str|null,
+                       holdUntil?: ISO-8601 with offset|null, since?: ISO-8601 with offset|null}],
+             moves?: [{id, dir: "in"|"out", usd, startedAt, deliveredAt?, maxFeeUsd?,
+                       wallet?: {chainId, token, balance, at, amount?}, venue?, tradeId?, txHash?}],
+             depositTo?: [{chainId: int, address: str}],
+             landing?: {chainId: int, token: 0x address, balance: number} }  // landing is deprecated
+```
+
+Amounts are USD and prices are per unit; null when unknown. A position's `size` is signed: negative for a short (a sold option, a short perp), positive for a long. Each list holds at most 200 rows. `closable` is false for a position the close rule cannot close yet. `closeOut` means the same as the precheck fields of the same name: money in transit counts, and a venue inside another venue's account reports only its own cash. `validate.py` allows `closeOut` on `done` only (never required) and rejects unknown keys. The Butler's close-out and background report read `closeOut` when the portfolio declares the wallet's chain and fall back to `precheck`.
+
+**Moves (`moves`, `depositTo`).** `moves` lists every unfinished movement of money into or out of this venue account, so the Butler and bevo-server count it exactly once. The canonical rule lives in bevo-server `docs/butler.md` § Money in transit; this section is the contract a skill follows. The one-line rule: in transit = amount - what the sender still counts - what the receiver already counts, clamped between 0 and the amount.
+
+A move is `{id, dir, usd, startedAt, deliveredAt?, maxFeeUsd?, wallet?, venue?, tradeId?, txHash?}`:
+- `id`: stable across readings, at most 80 characters from `A-Za-z0-9:_.-`; `dir`: `in` (into the venue) or `out` (out of the venue).
+- `usd`: the amount still on its way, net of known fees, at least 0. `startedAt`, `deliveredAt`: ISO-8601 with offset, and `deliveredAt` is never earlier than `startedAt`. `maxFeeUsd`: the most the move may lose to fees.
+- `wallet`: `{chainId, token, balance, at, amount?}` when the other end is this wallet. `token` is a 0x address (EVM) or a base58 mint (Solana, 32 to 44 characters); `balance` is the wallet's balance of that token in token units, read before the money touched it; `at` is when it was read.
+- `venue`: the id of another venue account of this wallet when that is the other end (the same id format as a venue `id`: lowercase letters and digits in parts joined by single hyphens, at most 32 characters). `tradeId`: the acp trade id when the money moved with `acp trade`. `txHash`: the transaction, when there is one (at most 120 characters).
+- At most 50 moves. `depositTo` is at most 10 `{chainId, address}` pairs (0x address or base58, 32 to 44 characters).
+
+Author rules:
+1. List every unfinished movement exactly once, and never also in `freeUsd` or in a position. `inTransitUsd` equals the sum of `usd` over the moves without `deliveredAt` (delivered moves stay listed under rule 3 but are not in transit), kept for older servers; `validate.py` rejects a difference above 0.01. Several moves, both directions, several chains and tokens are allowed.
+2. `in`: list it from the moment it is known, with `tradeId` when you ran `acp trade`; money the skill sends from this wallet without `acp trade` is listed from the send, with `wallet`. Keep listing it until the venue credits it; then set `deliveredAt` (the credit time) and keep listing it for up to 30 minutes. While delivered it is in `freeUsd` or positions and not in `inTransitUsd`. A deposit credited before the skill first saw it pending is still listed as a delivered `in` move (with `tradeId` when known) for those 30 minutes.
+3. `out`: list it from the venue's debit until it lands in the wallet; then set `deliveredAt` and keep listing it for up to 30 minutes.
+4. Give `wallet` when it lands in this wallet, `venue` when it lands in another venue account of this wallet, and neither when it leaves the wallet's scope.
+5. An instant transfer inside the same account (spot to perp) is not a move.
+6. Give `depositTo` when deposits go to an address other than the wallet.
+7. A move whose state the skill cannot read makes the venue unreadable; never guess it and never report 0.
+
+Everything else is inferred by bevo-server: whether the money has left the sender (balance drop against the baseline), has reached the wallet (balance growth, or `deliveredAt` at or before the wallet read), has reached the venue (it is listed, or the reading is at or after `deliveredAt`), which venue a deposit targets (`depositTo`), duplicates, stale overlaps and unknowns. The Butler forwards valid `moves` and `depositTo` and treats malformed ones as a bad reading.
+
+`landing` is deprecated and still accepted for one release: it carried the chain id, token and wallet balance for money on its way to the wallet, and is replaced by `moves[].wallet`. precheck carries the same fields as `closeOut`.
+
+**Close-out steps (`steps`, optional).** What `withdraw --all` still has to do at this venue, one row per step, in the order it runs them, derived from the current reading (not from a log), so the same function fills `closeOut.steps` and precheck's `steps`. `key` is snake_case, at most 40 characters; common keys are `cancel_orders`, `close_positions`, `withdraw`, `unstake`, `claim`, `redeem`, `wait_unlock`, and any other key is allowed and shown by its `label` (short English, at most 80 characters, used when the app has no translation for `key`). `state` is `done`, `current`, `pending` (waits for an earlier step) or `skipped` (nothing to do). `current` means "next to run or under way" (the step the next `withdraw --all` runs, or a withdrawal the venue accepted that has not landed), so every venue uses it the same way. `usd` / `count` say what the step moves or handles; `reason` is a snake_case code such as `price_too_far` or `no_counterparty`; `holdUntil` (the latest the step may wait, e.g. a kept option's expiry) and `since` (when it started) are ISO-8601 with offset. A venue with nothing to do reports its steps `skipped`. At most 20 rows. The Butler forwards `steps` untouched and bevo-server keeps it in the close-out snapshot.
+
+**`not_used` means readable and empty.** The skill could read the venue for this wallet and found nothing: no account, or an account with no positions, orders or cash. A wallet it could not read is an error envelope, never `not_used`.
+
+**`knownAccount` on errors.** An error envelope may carry a top-level `knownAccount: true` when the skill knows the wallet has an account at the venue although this read failed. `validate.py` allows `knownAccount` (a boolean) on error envelopes only.
+
+**One function behind both.** A skill that declares `venue` and `portfolio` builds `closeOut` and the `venue.precheck` output from the same function, with `precheck` a thin wrapper that prints those numbers (`{venue, readable, reason, freeUsd, inTransitUsd, positions:[{key,title,valueUsd,closable}], orders, held, steps?}`), so the two can never disagree.
+
 
 Field caps, the same as the server's schema (strings are trimmed, then 1 character minimum):
 
@@ -265,6 +355,13 @@ Field caps, the same as the server's schema (strings are trimmed, then 1 charact
 | `side` (position) | string, at most 20 |
 | `unit` | string, at most 20 |
 | `details[].label` | string, at most 40 |
+| `summary`, `lines` | at most 8 lines each |
+| line `key` | string matching `^[a-z][a-z0-9_]*$`, at most 40, unique per array |
+| line `label` | string, 1 to 40 |
+| line `unit` | string, 1 to 20 |
+| line `value` (`text`) | string, 1 to 120, or null |
+| line `value` (`usd`, `price`, `pct`, `number`) | number, -1e15 to 1e15, or null |
+| line `l10n.ko`, `l10n.zh` | string, 1 to 40 |
 | `valueUsd` (portfolio) | number, 0 to 1e15 |
 | `availableUsd`, position `valueUsd` / `pnlUsd` | number, -1e15 to 1e15 (null where the shape allows) |
 | position `size` | number, -1e15 to 1e15 |
@@ -273,6 +370,34 @@ Field caps, the same as the server's schema (strings are trimmed, then 1 charact
 | `asOf`, `placedAt` | ISO-8601 with seconds and a `Z` or `+HH:MM` offset |
 
 `orders: null` means "not read", never "none". Stablecoins count as 1 USD.
+
+**Notices and `awakeUntil` (optional, `done` only).** Beside `data`, a `done` envelope may carry `notices` and `awakeUntil`; both are rejected on `not_used` and on errors. A notice is one event the owner should hear about once, such as an option that settled or expires soon. The Butler delivers each through its notify route, once per venue, wallet and `key`, and the app is never involved.
+
+```
+"notices": Notice[] (at most 10, keys unique within the output),
+"awakeUntil": ISO-8601 | null   (keep the Butler up until then; the server ignores a value more than 35 days out)
+Notice = {key, subject|null, text: {en, ko, zh}, push: {en, ko, zh}|null, expiresAt (ISO-8601)|null, placedFrom?: {dutyId}|{sessionKey}|null}
+```
+
+| Field | Rule |
+| --- | --- |
+| `key` | 1 to 80 characters matching `^[A-Za-z0-9][A-Za-z0-9:._-]*$`: names one event, so the same event keeps the same key on every run |
+| `subject` | string of 1 to 120 characters or null: the venue's market id (Derive: the instrument). A duty that lists it in `REPORTS_POSITIONS` silences the notice |
+| `text` | exactly `en`, `ko` and `zh`, each 1 to 1000 characters: full sentences, figures allowed |
+| `push` | null, or exactly `en`, `ko` and `zh`, each 1 to 120 characters, with no digits and none of `$ € £ ¥ %` (it shows on the lock screen) |
+| `expiresAt` | ISO-8601 or null: after it the notice is never sent |
+| `placedFrom` | optional; null, or an object with exactly one of `dutyId` (a canonical UUID) or `sessionKey` (a string of 1 to 200 characters starting `agent:main:bevo:`): the duty or chat that placed the position, so the note links to it |
+
+Never name the wallet in `text` or `push`: the Butler prefixes the wallet label for a Butler (AI duty) wallet and adds nothing for the AI Wallet. A duty whose params set `REPORTS_OWN_POSITIONS` or `REPORTS_OWN_OPTIONS` to `true` silences every notice for its bound wallet. `validate.py --portfolio-output` checks all of this and rejects unknown keys.
+
+**Recording `placedFrom`.** The skill reads the source at placement from env, never argv: `BEVO_SESSION_ID` when it is a duty key `agent:main:bevo:duty:<uuid>`, else `BEVO_TURN_SESSION_KEY`. It keeps it under `$BEVO_SKILL_DATA_DIR/<skill>/` per (wallet, subject) until that subject's last notice can fire. An old Butler has no `BEVO_SKILL_DATA_DIR`, so the skill records nothing and sets no `placedFrom`.
+
+**What deserves a notice (owner decision 2026-12-09).** An event is a notice only when both hold:
+
+1. **It happens later.** The owner was not given it as the answer to what they just asked: it arrives at some future time (an option nears expiry, a bet settles, a position nears liquidation). A result the Butler can say at once (an order rejected, a cancel done, a fill the owner just made) is the chat reply, never a notice.
+2. **The owner may need to act on it, or it settles their money.** It asks for a decision or a step from them (close or roll before expiry, exercise or not, add margin before liquidation, withdraw or redeploy money that came back), or it is a settlement: every settlement is told, won or lost, because it is the final result of money they put in. A later event that needs nothing from them and settles nothing is not a notice.
+
+Which events meet both is the venue's domain knowledge, so each skill lists them in a `## Notices` table in its README (event, why it is told, key) and emits only those. Who placed the position never decides whether it is a notice: the AI Wallet in the main chat and an AI duty wallet in a duty are treated the same. Where it goes is the Butler's job, not the skill's: every notice is delivered to the owner's main chat, and when the position was placed by a duty the note also links to that duty's chat so the owner can open its context.
 
 **A venue built on another venue reports only its own holdings.** What the base layer already reads for the wallet (cash, perps, orders) is not repeated. Outcome.xyz runs on Hyperliquid, whose balance, perps and orders the owner's wallet read already covers, so its portfolio reports **only the bets held**: one position per outcome held, `availableUsd: null`, `orders: null`, and `valueUsd` the sum of the bet values at mark. Counting the base layer's cash or orders here would sum it twice.
 
@@ -289,6 +414,17 @@ other material is a `###` subsection of one of them:
 
 `## When to use` · `## Before you start` · `## Procedure` · `## Idempotency and retries` ·
 `## Failure handling` · `## Limits` · `## Say to the owner`
+
+### The body is the index; detail lives in references
+
+The model reads the whole body every time the skill is used; a `references/*.md` file only when
+the body sends it there. So the body holds three things: the rules that apply every time (above
+all, anything about money: confirmations, which script may move it, which price to quote), the
+entry point for each task, and when to open which reference. Steps, field lists, edge cases and
+venue detail go in references, one file per task or topic. Point to a reference with a trigger,
+not a "see also": "Before placing a bet, read `references/bet.md`", never "details in bet.md".
+A money rule never lives only in a reference, because the model may not open it. Every reference
+the body names is fetched at install, and so is every file a fetched reference names.
 
 The retired OpenClaw sections are refused with a pointer: `## One-off procedure` is now
 `## Procedure`; `## Customize` folds into `## Before you start`; `## Duty procedure` is a

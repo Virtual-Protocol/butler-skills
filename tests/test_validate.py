@@ -1728,7 +1728,84 @@ def _venue_skill(tmp_path, venue=None, money=True, bins=("acp", "bevo-read", "be
     d = write_skill(tmp_path, "foo", fm={"metadata": json.dumps({"butler": butler}, separators=(",", ":"))})
     (d / "scripts").mkdir(exist_ok=True)
     (d / "scripts" / "venue.py").write_text("# fixture\n")
+    (d / "README.md").write_text(_TRANSIT_README)
     return d
+
+
+_TRANSIT_README = """# foo
+
+## Money in transit
+
+| Flow | Sent by | Normally takes | How the skill knows it landed |
+| --- | --- | --- | --- |
+| Deposit (USDC to the venue) | `deposit`; the duty's first run | minutes | the balance rises by the amount |
+| Withdrawal (to the wallet) | `withdraw` | ~10 min | the venue's history marks it final |
+"""
+
+
+def _transit_findings(d, standalone=True):
+    ok, result = validate.validate_skill(d, validate.load_reserved(), json_mode=True, standalone=standalone)
+    return [m for m in result["errors"] + result["warnings"] if "Money in transit" in m]
+
+
+def test_money_in_transit_table_with_both_rows_passes(tmp_path):
+    assert _transit_findings(_venue_skill(tmp_path)) == []
+
+
+def test_money_in_transit_missing_section_fails_standalone(tmp_path):
+    d = _venue_skill(tmp_path)
+    (d / "README.md").write_text("# foo\n\nNothing about transit.\n")
+    ok, result = validate.validate_skill(d, validate.load_reserved(), json_mode=True, standalone=True)
+    assert any("Money in transit" in e for e in result["errors"])
+
+
+def test_money_in_transit_missing_deposit_row_fails(tmp_path):
+    d = _venue_skill(tmp_path)
+    (d / "README.md").write_text(_TRANSIT_README.replace("| Deposit (USDC to the venue) | `deposit`; the duty's first run | minutes | the balance rises by the amount |\n", ""))
+    ok, result = validate.validate_skill(d, validate.load_reserved(), json_mode=True, standalone=True)
+    assert any('no row starting "Deposit"' in e for e in result["errors"])
+
+
+def test_money_in_transit_row_with_three_cells_fails(tmp_path):
+    d = _venue_skill(tmp_path)
+    (d / "README.md").write_text(_TRANSIT_README.replace("| `withdraw` | ~10 min |", "| ~10 min |"))
+    ok, result = validate.validate_skill(d, validate.load_reserved(), json_mode=True, standalone=True)
+    assert any("withdraw row needs 4" in e for e in result["errors"])
+
+
+def test_money_in_transit_only_warns_when_the_hub_republishes(tmp_path):
+    d = _venue_skill(tmp_path)
+    (d / "README.md").write_text("# foo\n")
+    ok, result = validate.validate_skill(d, validate.load_reserved(), json_mode=True, standalone=False)
+    assert not any("Money in transit" in e for e in result["errors"])
+    assert any("Money in transit" in w for w in result["warnings"])
+
+
+def _close_out_warnings(d):
+    ok, result = validate.validate_skill(d, validate.load_reserved(), json_mode=True, standalone=True)
+    return [w for w in result["warnings"] if "precheck is deprecated" in w], result["errors"]
+
+
+def test_a_venue_without_a_portfolio_warns_that_precheck_is_deprecated(tmp_path):
+    warnings, errors = _close_out_warnings(_venue_skill(tmp_path))
+    assert len(warnings) == 1 and "declare metadata.butler.portfolio" in warnings[0]
+    assert not any("deprecated" in e for e in errors)
+
+
+def test_a_venue_whose_portfolio_emits_no_close_out_warns(tmp_path, monkeypatch):
+    monkeypatch.setattr(validate, "check_skill_portfolio", lambda *a, **k: None)
+    meta = {"butler": {"moneyMoving": True, "keywords": ["fixture"],
+                       "requires": {"bins": ["acp", "bevo-read", "bevo-notify", "python3"]}, "venue": _VENUE,
+                       "portfolio": {"script": "scripts/portfolio.py"}}}
+    d = write_skill(tmp_path, "foo", fm={"metadata": json.dumps(meta, separators=(",", ":"))})
+    (d / "scripts").mkdir()
+    (d / "scripts" / "venue.py").write_text("print(1)\n")
+    (d / "scripts" / "portfolio.py").write_text('print({"ok": True})\n')
+    warnings, _ = _close_out_warnings(d)
+    assert len(warnings) == 1 and "no published script mentions closeOut" in warnings[0]
+    (d / "scripts" / "portfolio.py").write_text('out["closeOut"] = {}\n')
+    warnings, _ = _close_out_warnings(d)
+    assert warnings == []
 
 
 def _venue_errors(d):
@@ -2020,6 +2097,251 @@ def test_portfolio_output_rejects_bad_envelopes(path, value, needle):
     assert any(needle in e for e in errors), errors
 
 
+def _good_close_out():
+    return {
+        "freeUsd": 12.5,
+        "inTransitUsd": 0,
+        "positions": [{
+            "key": "spot:#1", "title": "Bulgaria v Iceland", "valueUsd": 5.5, "size": 10,
+            "fairPrice": 0.55, "fairSource": "mark", "closePrice": 0.54, "entryPrice": None,
+            "expiresAt": "2026-12-20T00:00:00+00:00", "closable": True,
+        }],
+        "orders": [{"key": "oid:9", "title": "Buy Yes", "reservedUsd": 1.2}],
+        "held": [{"key": "spot:#2", "title": "Dust", "valueUsd": None}],
+        "holdUntil": None,
+    }
+
+
+def test_portfolio_output_accepts_close_out_on_done():
+    env = _good_portfolio_envelope()
+    env["closeOut"] = _good_close_out()
+    assert validate.check_portfolio_output(env) == []
+    env["closeOut"]["positions"][0]["fairSource"] = None
+    env["closeOut"]["holdUntil"] = "2026-12-11T10:00:00Z"
+    assert validate.check_portfolio_output(env) == []
+
+
+def test_portfolio_output_rejects_bad_close_out():
+    def errors_for(mutate):
+        env = _good_portfolio_envelope()
+        env["closeOut"] = _good_close_out()
+        mutate(env["closeOut"])
+        return validate.check_portfolio_output(env)
+
+    assert any("closeOut.extra" in e for e in errors_for(lambda c: c.update(extra=1)))
+    assert any("closeOut.freeUsd" in e for e in errors_for(lambda c: c.update(freeUsd=-1)))
+    assert any("closeOut.held" in e for e in errors_for(lambda c: c.pop("held")))
+    assert any("holdUntil" in e for e in errors_for(lambda c: c.update(holdUntil="2026-12-11T10:00:00")))
+    assert any("expiresAt" in e for e in errors_for(lambda c: c["positions"][0].update(expiresAt="2026-12-20")))
+    assert any("fairSource" in e for e in errors_for(lambda c: c["positions"][0].update(fairSource="last")))
+    assert any("closable" in e for e in errors_for(lambda c: c["positions"][0].update(closable="yes")))
+    assert any("positions[0].zzz" in e for e in errors_for(lambda c: c["positions"][0].update(zzz=1)))
+    assert any("orders[0].reservedUsd" in e for e in errors_for(lambda c: c["orders"][0].update(reservedUsd="1")))
+    too_many = [{"key": f"k{i}", "title": "t", "valueUsd": 1} for i in range(201)]
+    assert any("at most 200" in e for e in errors_for(lambda c: c.update(held=too_many)))
+    assert any("closeOut" in e for e in validate.check_portfolio_output({**_good_portfolio_envelope(), "closeOut": "x"}))
+
+
+_MOVE_TOKEN = "0xA0b86991c6218b36c1d19D4a2e9Eb0cE3606eB48"
+
+
+def _good_move(**over):
+    move = {
+        "id": "wd:1", "dir": "out", "usd": 40.5, "startedAt": "2026-12-11T10:00:00Z",
+        "deliveredAt": "2026-12-11T10:20:00+00:00", "maxFeeUsd": 1,
+        "wallet": {"chainId": 1, "token": _MOVE_TOKEN, "balance": 10.3, "at": "2026-12-11T10:05:00Z", "amount": 40.5},
+        "tradeId": "t-1", "txHash": "0xabc",
+    }
+    move.update(over)
+    return move
+
+
+def _moves_errors(moves, in_transit=None, deposit_to=None):
+    total = sum(m["usd"] for m in moves
+                if isinstance(m, dict) and isinstance(m.get("usd"), (int, float)) and "deliveredAt" not in m)
+    env = _good_portfolio_envelope()
+    env["closeOut"] = {**_good_close_out(), "inTransitUsd": total if in_transit is None else in_transit}
+    if moves is not None:
+        env["closeOut"]["moves"] = moves
+    if deposit_to is not None:
+        env["closeOut"]["depositTo"] = deposit_to
+    return validate.check_portfolio_output(env)
+
+
+def test_portfolio_output_accepts_valid_moves_and_deposit_to():
+    solana = _good_move(id="in:2", dir="in", usd=5, deliveredAt=None, venue="hyperliquid",
+                        wallet={"chainId": 101, "token": "So11111111111111111111111111111111111111112",
+                                "balance": 1, "at": "2026-12-11T10:05:00Z"})
+    del solana["deliveredAt"]
+    deposit_to = [{"chainId": 1, "address": _MOVE_TOKEN},
+                  {"chainId": 101, "address": "So11111111111111111111111111111111111111112"}]
+    assert _moves_errors([_good_move(), solana], deposit_to=deposit_to) == []
+    assert _moves_errors([_good_move(), solana], in_transit=5) == []
+    assert _moves_errors([], in_transit=0) == []
+    near = _good_move(usd=10.004)
+    del near["deliveredAt"]
+    assert _moves_errors([near], in_transit=10) == []
+
+
+@pytest.mark.parametrize("mutate,needle", [
+    (lambda m: m.update(id=""), "moves[0].id"),
+    (lambda m: m.update(id="a b"), "moves[0].id"),
+    (lambda m: m.update(id="x" * 81), "moves[0].id"),
+    (lambda m: m.update(dir="sideways"), "moves[0].dir"),
+    (lambda m: m.update(usd=-1), "moves[0].usd"),
+    (lambda m: m.update(usd="5"), "moves[0].usd"),
+    (lambda m: m.pop("startedAt"), "moves[0].startedAt"),
+    (lambda m: m.update(startedAt="2026-12-11T10:00:00"), "moves[0].startedAt"),
+    (lambda m: m.update(deliveredAt="2026-12-11T09:00:00Z"), "deliveredAt"),
+    (lambda m: m.update(deliveredAt="soon"), "moves[0].deliveredAt"),
+    (lambda m: m.update(maxFeeUsd=-1), "moves[0].maxFeeUsd"),
+    (lambda m: m.update(extra=1), "moves[0].extra"),
+    (lambda m: m.update(venue="Hyper_Liquid"), "moves[0].venue"),
+    (lambda m: m.update(venue="abc-"), "moves[0].venue"),
+    (lambda m: m.update(venue="abc--x"), "moves[0].venue"),
+    (lambda m: m.update(venue="a" * 33), "moves[0].venue"),
+    (lambda m: m.update(txHash="x" * 121), "moves[0].txHash"),
+    (lambda m: m.update(tradeId="x" * 121), "moves[0].tradeId"),
+    (lambda m: m["wallet"].update(chainId=0), "wallet.chainId"),
+    (lambda m: m["wallet"].update(token="usdc"), "wallet.token"),
+    (lambda m: m["wallet"].update(token="0x1234"), "wallet.token"),
+    (lambda m: m["wallet"].update(balance=-1), "wallet.balance"),
+    (lambda m: m["wallet"].update(at="yesterday"), "wallet.at"),
+    (lambda m: m["wallet"].pop("balance"), "wallet.balance"),
+    (lambda m: m.update(wallet="x"), "moves[0].wallet"),
+])
+def test_portfolio_output_rejects_malformed_move(mutate, needle):
+    move = _good_move()
+    mutate(move)
+    errors = _moves_errors([move], in_transit=move["usd"] if isinstance(move["usd"], (int, float)) else 0)
+    assert any(needle in e for e in errors), errors
+
+
+def test_portfolio_output_accepts_a_delivered_in_move_excluded_from_the_sum():
+    delivered = _good_move(id="in:1", dir="in", usd=25, tradeId="t-9")
+    pending = _good_move(id="in:2", dir="in", usd=3)
+    del pending["deliveredAt"]
+    assert _moves_errors([delivered], in_transit=0) == []
+    assert _moves_errors([delivered, pending], in_transit=3) == []
+    assert any("without deliveredAt" in e for e in _moves_errors([delivered, pending], in_transit=28))
+
+
+def test_portfolio_output_rejects_bad_move_collections():
+    assert any("duplicate id" in e for e in _moves_errors([_good_move(), _good_move()]))
+    many = [_good_move(id=f"m{i}", usd=0) for i in range(51)]
+    assert any("at most 50" in e for e in _moves_errors(many))
+    assert any("closeOut.moves" in e for e in _moves_errors("x", in_transit=0))
+    assert any("moves[0]" in e for e in _moves_errors(["x"], in_transit=0))
+
+
+def test_portfolio_output_rejects_moves_sum_mismatch():
+    pending = _good_move(id="p", usd=7)
+    del pending["deliveredAt"]
+    errors = _moves_errors([pending], in_transit=6.5)
+    assert any("without deliveredAt" in e for e in errors), errors
+    errors = _moves_errors([_good_move(usd=40.5), pending], in_transit=47.5)
+    assert any("without deliveredAt" in e for e in errors), errors
+    assert _moves_errors([_good_move(usd=40.5), pending], in_transit=7) == []
+    assert _moves_errors([_good_move(usd=40.5)], in_transit=0) == []
+    assert _moves_errors([_good_move(usd=40.5)], in_transit=None) == []
+    env = _good_portfolio_envelope()
+    env["closeOut"] = {**_good_close_out(), "inTransitUsd": None, "moves": [_good_move()]}
+    assert any("inTransitUsd" in e for e in validate.check_portfolio_output(env))
+
+
+@pytest.mark.parametrize("rows,needle", [
+    ([{"chainId": 0, "address": _MOVE_TOKEN}], "depositTo[0].chainId"),
+    ([{"chainId": 1, "address": "0x12"}], "depositTo[0].address"),
+    ([{"chainId": 1}], "depositTo[0].address"),
+    ([{"chainId": 1, "address": _MOVE_TOKEN, "x": 1}], "depositTo[0].x"),
+    ([{"chainId": 1, "address": _MOVE_TOKEN}] * 11, "at most 10"),
+    ("x", "closeOut.depositTo"),
+])
+def test_portfolio_output_rejects_malformed_deposit_to(rows, needle):
+    errors = _moves_errors([], in_transit=0, deposit_to=rows)
+    assert any(needle in e for e in errors), errors
+
+
+def test_a_venue_whose_scripts_never_emit_moves_warns_without_failing(tmp_path):
+    d = _venue_skill(tmp_path)
+    ok, result = validate.validate_skill(d, validate.load_reserved(), json_mode=True, standalone=True)
+    warnings = [w for w in result["warnings"] if "emits moves" in w or "emit moves" in w]
+    assert len(warnings) == 1 and "landing is deprecated" in warnings[0]
+    assert not any("moves" in e for e in result["errors"])
+    (d / "scripts" / "venue.py").write_text('out["closeOut"] = {"moves": []}\n')
+    ok, result = validate.validate_skill(d, validate.load_reserved(), json_mode=True, standalone=True)
+    assert not any("emit moves" in w for w in result["warnings"])
+
+
+def test_portfolio_output_checks_close_out_landing():
+    landing = {"chainId": 1, "token": "0xA0b86991c6218b36c1d19D4a2e9Eb0cE3606eB48", "balance": 10.3}
+    env = _good_portfolio_envelope()
+    env["closeOut"] = {**_good_close_out(), "inTransitUsd": 150.83, "landing": landing}
+    assert validate.check_portfolio_output(env) == []
+    for bad in ("x", {**landing, "chainId": 0}, {**landing, "token": "usdc"},
+                {**landing, "balance": -1}, {**landing, "extra": 1}, {"chainId": 1, "token": landing["token"]}):
+        env["closeOut"]["landing"] = bad
+        assert any("landing" in e for e in validate.check_portfolio_output(env)), bad
+
+
+def _good_steps():
+    return [
+        {"key": "cancel_orders", "label": "Cancel open orders", "state": "done", "count": 2},
+        {"key": "close_positions", "label": "Close positions", "state": "current", "count": 1,
+         "reason": "price_too_far", "holdUntil": "2026-12-12T08:00:00+00:00"},
+        {"key": "withdraw", "label": "Withdraw cash", "state": "pending", "usd": 40.5, "since": None},
+        {"key": "my_venue_thing", "label": "Venue specific", "state": "skipped"},
+    ]
+
+
+def test_portfolio_output_accepts_close_out_steps():
+    env = _good_portfolio_envelope()
+    env["closeOut"] = {**_good_close_out(), "steps": _good_steps()}
+    assert validate.check_portfolio_output(env) == []
+    env["closeOut"]["steps"] = []
+    assert validate.check_portfolio_output(env) == []
+
+
+def test_portfolio_output_rejects_bad_close_out_steps():
+    def errors_for(mutate):
+        env = _good_portfolio_envelope()
+        env["closeOut"] = {**_good_close_out(), "steps": _good_steps()}
+        mutate(env["closeOut"]["steps"])
+        return validate.check_portfolio_output(env)
+
+    assert any("steps[0].state" in e for e in errors_for(lambda s: s[0].update(state="running")))
+    assert any("steps[0].key" in e for e in errors_for(lambda s: s[0].update(key="CancelOrders")))
+    assert any("steps[0].key" in e for e in errors_for(lambda s: s[0].update(key="a" * 41)))
+    assert any("steps[0].label" in e for e in errors_for(lambda s: s[0].update(label="x" * 81)))
+    assert any("steps[0].label" in e for e in errors_for(lambda s: s[0].pop("label")))
+    assert any("steps[0].count" in e for e in errors_for(lambda s: s[0].update(count=-1)))
+    assert any("steps[0].count" in e for e in errors_for(lambda s: s[0].update(count=1.5)))
+    assert any("steps[2].usd" in e for e in errors_for(lambda s: s[2].update(usd=-0.1)))
+    assert any("steps[1].holdUntil" in e for e in errors_for(lambda s: s[1].update(holdUntil="tomorrow")))
+    assert any("steps[2].since" in e for e in errors_for(lambda s: s[2].update(since="2026-12-11T10:00:00")))
+    assert any("steps[1].reason" in e for e in errors_for(lambda s: s[1].update(reason="Too far!")))
+    assert any("steps[0].zzz" in e for e in errors_for(lambda s: s[0].update(zzz=1)))
+    assert any("at most 20" in e for e in errors_for(lambda s: s.extend([s[0]] * 20)))
+    env = _good_portfolio_envelope()
+    env["closeOut"] = {**_good_close_out(), "steps": {}}
+    assert any("closeOut.steps" in e for e in validate.check_portfolio_output(env))
+
+
+def test_portfolio_output_close_out_only_on_done():
+    not_used = {"ok": True, "status": "not_used", "closeOut": _good_close_out()}
+    assert any("closeOut" in e for e in validate.check_portfolio_output(not_used))
+    failed = {"ok": False, "error": {"code": "VENUE_DOWN", "message": "down"}, "closeOut": _good_close_out()}
+    assert any("closeOut" in e for e in validate.check_portfolio_output(failed))
+
+
+def test_portfolio_output_known_account_on_errors_only():
+    err = {"code": "VENUE_DOWN", "message": "down"}
+    assert validate.check_portfolio_output({"ok": False, "error": err, "knownAccount": True}) == []
+    assert any("knownAccount" in e for e in validate.check_portfolio_output({"ok": False, "error": err, "knownAccount": "yes"}))
+    assert any("knownAccount" in e for e in validate.check_portfolio_output({**_good_portfolio_envelope(), "knownAccount": True}))
+    assert any("knownAccount" in e for e in validate.check_portfolio_output({"ok": True, "status": "not_used", "knownAccount": True}))
+
+
 def test_portfolio_output_checks_orders():
     env = _good_portfolio_envelope()
     order = {
@@ -2031,6 +2353,104 @@ def test_portfolio_output_checks_orders():
     env["data"]["orders"] = [{**order, "side": "hold", "type": "market"}]
     errors = validate.check_portfolio_output(env)
     assert any("orders[0].side" in e for e in errors) and any("orders[0].type" in e for e in errors)
+
+
+def _good_notice(**over):
+    n = {
+        "key": "settled:ETH-20261225-3000-C", "subject": "ETH-20261225-3000-C",
+        "text": {"en": "Your option settled for 12.50 USD.", "ko": "settled 12.50", "zh": "settled 12.50"},
+        "push": {"en": "An option settled", "ko": "settled", "zh": "settled"},
+        "expiresAt": "2026-12-31T00:00:00Z",
+    }
+    n.update(over)
+    return n
+
+
+def test_portfolio_output_accepts_notices_and_awake_until():
+    env = _good_portfolio_envelope()
+    env["notices"] = [_good_notice(), _good_notice(key="b", subject=None, push=None, expiresAt=None)]
+    env["awakeUntil"] = "2026-12-25T10:00:00Z"
+    assert validate.check_portfolio_output(env) == []
+    env["notices"] = []
+    env["awakeUntil"] = None
+    assert validate.check_portfolio_output(env) == []
+
+
+_DUTY_UUID = "123e4567-e89b-12d3-a456-426614174000"
+
+
+@pytest.mark.parametrize("placed", [
+    None,
+    {"dutyId": _DUTY_UUID},
+    {"sessionKey": "agent:main:bevo:duty:" + _DUTY_UUID},
+    {"sessionKey": "agent:main:bevo:abc"},
+])
+def test_portfolio_output_accepts_placed_from(placed):
+    env = _good_portfolio_envelope()
+    env["notices"] = [_good_notice(placedFrom=placed)]
+    assert validate.check_portfolio_output(env) == []
+
+
+@pytest.mark.parametrize("placed", [
+    "x",
+    {},
+    {"dutyId": _DUTY_UUID, "sessionKey": "agent:main:bevo:abc"},
+    {"dutyId": "not-a-uuid"},
+    {"dutyId": 5},
+    {"sessionKey": "agent:main:other"},
+    {"sessionKey": ""},
+    {"sessionKey": "agent:main:bevo:" + "a" * 200},
+    {"sessionKey": 5},
+    {"walletId": "w"},
+])
+def test_portfolio_output_rejects_bad_placed_from(placed):
+    env = _good_portfolio_envelope()
+    env["notices"] = [_good_notice(placedFrom=placed)]
+    assert any("placedFrom" in e for e in validate.check_portfolio_output(env))
+
+
+def _with_notices(notices, **extra):
+    env = _good_portfolio_envelope()
+    env["notices"] = notices
+    env.update(extra)
+    return validate.check_portfolio_output(env)
+
+
+@pytest.mark.parametrize("notices,needle", [
+    ("x", "envelope.notices: must be an array"),
+    ([_good_notice(key=str(i)) for i in range(11)], "at most 10"),
+    ([_good_notice(), _good_notice()], "duplicate key"),
+    ([_good_notice(key="-bad")], "notices[0].key"),
+    ([_good_notice(key="a" * 81)], "notices[0].key"),
+    ([_good_notice(subject="s" * 121)], "notices[0].subject"),
+    ([_good_notice(text={"en": "a", "ko": "b"})], "text.zh: required"),
+    ([_good_notice(text={"en": "a", "ko": "b", "zh": "c", "fr": "d"})], "text.fr: unknown key"),
+    ([_good_notice(text={"en": "a" * 1001, "ko": "b", "zh": "c"})], "text.en"),
+    ([_good_notice(push={"en": "Settled 5", "ko": "a", "zh": "b"})], "push.en: must not contain digits"),
+    ([_good_notice(push={"en": "Won $", "ko": "a", "zh": "b"})], "push.en: must not contain digits"),
+    ([_good_notice(push={"en": "up 5%", "ko": "a", "zh": "b"})], "push.en"),
+    ([_good_notice(push={"en": "a" * 121, "ko": "a", "zh": "b"})], "push.en"),
+    ([_good_notice(expiresAt="soon")], "notices[0].expiresAt"),
+    ([_good_notice(extra=1)], "notices[0].extra: unknown key"),
+    ([_good_notice(subject=None, push=None) | {"text": None}], "notices[0].text"),
+])
+def test_portfolio_output_rejects_bad_notices(notices, needle):
+    errors = _with_notices(notices)
+    assert any(needle in e for e in errors), errors
+
+
+def test_portfolio_output_rejects_bad_awake_until():
+    assert any("awakeUntil" in e for e in _with_notices([], awakeUntil="tomorrow"))
+    assert any("awakeUntil" in e for e in _with_notices([], awakeUntil=5))
+
+
+def test_portfolio_output_rejects_notices_off_done():
+    errors = validate.check_portfolio_output({"ok": True, "status": "not_used", "notices": []})
+    assert any("envelope.notices: unknown key" in e for e in errors)
+    errors = validate.check_portfolio_output(
+        {"ok": False, "error": {"code": "VENUE_DOWN", "message": "x"}, "awakeUntil": None}
+    )
+    assert any("envelope.awakeUntil: unknown key" in e for e in errors)
 
 
 def test_portfolio_output_checks_error_envelopes():
@@ -2169,3 +2589,137 @@ def test_skill_template_takes_the_skill_version(tmp_path):
     ok, result = check_skill(d)
     assert not ok
     assert any("templates/valid:" in e and "drop `version`" in e for e in result["errors"]), result["errors"]
+
+
+def test_skill_size_cap_counts_only_what_is_published(tmp_path):
+    d = write_skill(tmp_path)
+    (d / "tests").mkdir()
+    (d / "tests" / "big_fixture.json").write_bytes(b"x" * (validate.MAX_TREE_BYTES + 1))
+    ok, result = check_skill(d)
+    assert not any("bytes published" in e or "bytes in total" in e for e in result["errors"])
+
+
+def test_skill_published_files_over_the_cap_are_refused(tmp_path):
+    d = write_skill(tmp_path)
+    (d / "references").mkdir(exist_ok=True)
+    (d / "references" / "huge.md").write_bytes(b"x" * (validate.MAX_TREE_BYTES + 1))
+    ok, result = check_skill(d)
+    assert any(f"bytes published, must be <= {validate.MAX_TREE_BYTES}" in e for e in result["errors"])
+
+
+def test_skill_repo_over_the_repo_cap_is_refused(tmp_path):
+    d = write_skill(tmp_path)
+    (d / "tests").mkdir()
+    (d / "tests" / "huge.bin").write_bytes(b"\0" * (validate.MAX_SKILL_REPO_BYTES + 1))
+    ok, result = check_skill(d)
+    assert any(f"bytes in total, must be <= {validate.MAX_SKILL_REPO_BYTES}" in e for e in result["errors"])
+
+
+def _line(key="cash", kind="usd", value=100.0, **over):
+    return {"key": key, "label": key.replace("_", " ").title(), "kind": kind, "value": value, "show": "card", **over}
+
+
+def _display_envelope(summary=None, position_lines=None, value_usd=99.51, position_value=-3.5):
+    env = _good_portfolio_envelope()
+    data = env["data"]
+    data["valueUsd"] = value_usd
+    data["positions"][0]["valueUsd"] = position_value
+    if position_lines is not None:
+        data["positions"][0]["lines"] = position_lines
+    if summary is not None:
+        data["summary"] = summary
+    return env
+
+
+def _margin_summary(cash=103.01, maintenance=29.51, used=29.7, available=73.5):
+    return [
+        _line("cash", value=cash),
+        _line("maintenance_margin", value=maintenance),
+        _line("margin_used", kind="pct", value=used),
+        _line("available", value=available),
+    ]
+
+
+def test_display_lines_accepted_on_summary_and_positions():
+    env = _display_envelope(
+        summary=_margin_summary(),
+        position_lines=[
+            _line("buyback_now", value=9.4, emphasis="strong"),
+            _line("expires", kind="time", value="2026-12-18T08:00:00Z"),
+            _line("note", kind="text", value=None, l10n={"ko": "메모", "zh": "备注"}, estimate=True, unit="x"),
+            _line("day", kind="date", value="2026-12-18", show="sheet"),
+        ],
+    )
+    assert validate.check_portfolio_output(env) == []
+
+
+def test_display_adds_up_passes_and_fails_by_five_dollars():
+    assert validate.check_portfolio_output(_display_envelope(summary=_margin_summary(), value_usd=99.51)) == []
+    errors = validate.check_portfolio_output(_display_envelope(summary=_margin_summary(), value_usd=104.51))
+    assert any("data.valueUsd" in e for e in errors), errors
+
+
+def test_display_adds_up_counts_missing_cash_as_zero():
+    env = _display_envelope(position_lines=[_line("buyback_now", value=1)], value_usd=3.5, position_value=3.5)
+    assert validate.check_portfolio_output(env) == []
+
+
+def test_display_null_position_value_fails():
+    env = _display_envelope(summary=_margin_summary(), position_value=None)
+    assert any("numeric valueUsd" in e for e in validate.check_portfolio_output(env))
+
+
+def test_display_absent_means_no_sum_check():
+    env = _good_portfolio_envelope()
+    env["data"]["valueUsd"] = 999
+    assert validate.check_portfolio_output(env) == []
+
+
+def test_margin_venue_needs_all_four_keys():
+    summary = [s for s in _margin_summary() if s["key"] != "margin_used"]
+    errors = validate.check_portfolio_output(_display_envelope(summary=summary))
+    assert any("margin_used" in e for e in errors), errors
+    errors = validate.check_portfolio_output(_display_envelope(summary=[_line("maintenance_margin", value=1)], value_usd=3.5, position_value=3.5))
+    assert any("margin venue" in e for e in errors), errors
+
+
+def test_margin_available_must_be_cash_minus_maintenance_floored_at_zero():
+    errors = validate.check_portfolio_output(_display_envelope(summary=_margin_summary(available=80.0)))
+    assert any("available" in e for e in errors), errors
+    floored = _margin_summary(cash=10.0, maintenance=29.51, available=0)
+    assert validate.check_portfolio_output(_display_envelope(summary=floored, value_usd=6.5, position_value=-3.5)) == []
+
+
+@pytest.mark.parametrize("line,needle", [
+    (_line(key="Cash"), "key"),
+    (_line(key="x" * 41), "key"),
+    (_line(label=""), "label"),
+    (_line(label="x" * 41), "label"),
+    (_line(kind="money"), "kind"),
+    (_line(value="5"), "value"),
+    (_line(value=2e15), "value"),
+    (_line(kind="time", value="2026-12-18T08:00:00"), "value"),
+    (_line(kind="date", value="2026-13-40"), "value"),
+    (_line(kind="text", value="x" * 121), "value"),
+    (_line(unit="x" * 21), "unit"),
+    (_line(show="top"), "show"),
+    (_line(emphasis="loud"), "emphasis"),
+    (_line(estimate=False), "estimate"),
+    (_line(l10n={"ja": "x"}), "l10n.ja"),
+    (_line(l10n={"ko": "x" * 41}), "l10n.ko"),
+    ({**_line(), "extra": 1}, "extra"),
+])
+def test_display_line_rules(line, needle):
+    errors = validate.check_portfolio_output(_display_envelope(position_lines=[line], value_usd=3.5, position_value=3.5))
+    assert any(needle in e for e in errors), errors
+
+
+def test_display_line_caps_match_the_server():
+    ok = [_line(f"k{i}", value=0) for i in range(8)]
+    assert validate.check_portfolio_output(_display_envelope(position_lines=ok, value_usd=3.5, position_value=3.5)) == []
+    errors = validate.check_portfolio_output(_display_envelope(position_lines=ok + [_line("k9")], value_usd=3.5, position_value=3.5))
+    assert any("at most 8" in e for e in errors), errors
+    errors = validate.check_portfolio_output(_display_envelope(position_lines=[_line("a"), _line("a")], value_usd=3.5, position_value=3.5))
+    assert any("used twice" in e for e in errors), errors
+    edge = _line("a", label="x" * 40, unit="x" * 20, l10n={"ko": "x" * 40, "zh": "x" * 40})
+    assert validate.check_portfolio_output(_display_envelope(position_lines=[edge], value_usd=3.5, position_value=3.5)) == []
