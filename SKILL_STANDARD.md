@@ -264,12 +264,36 @@ Error codes a script emits: `RATE_LIMITED`, `VENUE_DOWN`, `NO_CREDENTIAL`, `CRED
 
 ```
 { wallet, asOf (ISO-8601), currency: "USD", valueUsd (>= 0), availableUsd: number|null,
-  positions: Position[] (at most 50), orders: Order[]|null (at most 50) }
+  positions: Position[] (at most 50), orders: Order[]|null (at most 50), summary?: Line[] (at most 8) }
 Position = {id, market, outcome|null, side, size, unit, entryPrice|null, markPrice|null,
-            valueUsd|null, pnlUsd|null, details?: [{label, value}] (at most 8)}
+            valueUsd|null, pnlUsd|null, lines?: Line[] (at most 8),
+            details?: [{label, value}] (at most 8, deprecated)}
 Order    = {id, market, outcome|null, side: "buy"|"sell", type: "limit"|"stop"|"tp"|"sl"|"other",
             price|null, size, unit, filled|null, reservedUsd|null, placedAt (ISO-8601)|null}
 ```
+
+**Display (`summary`, `lines`).** A venue may tell the app how to show its account and each position as `Line` rows, so the app needs no venue-specific code. `data.summary` describes the account; `data.positions[].lines` describes one position. A skill that sends none changes nothing: the app shows its default rows.
+
+```
+Line = {key: ^[a-z][a-z0-9_]*$ (at most 40, unique within its array), label: 1-40 characters (English),
+        kind: "usd"|"price"|"pct"|"number"|"time"|"date"|"text", value, unit?: 1-20 characters,
+        show: "card"|"sheet"|"none", emphasis?: "strong"|"warn", estimate?: true,
+        l10n?: {ko?: 1-40 characters, zh?: 1-40 characters}}
+```
+
+- `value` by `kind`: `usd`, `price`, `pct` and `number` are finite numbers within +-1e15 or null; `time` is ISO 8601 with an offset or null; `date` is `YYYY-MM-DD` or null; `text` is 1 to 120 characters or null. A null value is not shown.
+- At most 8 lines per array; the array order is the display order. `show` says where a line appears: `card` (on the venue's row or card), `sheet` (only once the owner opens the venue) or `none` (never shown, kept for arithmetic). `estimate: true` marks a figure that is an estimate. `l10n` holds translations of `label`, Korean and Chinese only; any other language key is rejected.
+- Known keys. Summary: `cash`, `maintenance_margin`, `margin_used`, `available`, `initial_margin`. Position: `buyback_now`, `premium_received`, `paid`, `expires`. For a known key the app uses its own translated label; otherwise it uses `l10n[lang]`, then `label`.
+- `pct` is percentage points: 29.7 means 29.7%.
+
+Five rules, checked by bevo-server where a reading arrives and by `validate.py` here (a failure drops only the display, never the money figures):
+1. **Adds up.** `valueUsd` equals the `cash` line (0 when there is none) plus the sum of the positions' `valueUsd`, within the tolerance below. A position with a null `valueUsd` fails this check.
+2. **Two reads agree.** The reading's `valueUsd` agrees, within the tolerance, with the account value the same venue reported in its close-out entry, or with that value plus the money the venue holds in transit.
+3. **Arithmetic on its own figures.** A line is arithmetic on the figures of the thing it describes: account figures for a summary line, that one position's figures for a position line. Never a figure borrowed from another position or another venue, and never a guess.
+4. **Margin venues.** If a summary has any of `cash`, `maintenance_margin`, `margin_used`, `available`, it has all four, and `available` = max(`cash` - `maintenance_margin`, 0). Only `validate.py` enforces this.
+5. **Caps.** The caps in the table below; a line that breaks one is not shown.
+
+The tolerance for the sums is max($0.05, 0.1% of `valueUsd`). `details` stays valid for one more release and is then removed; a skill sends `lines` and may keep `details` meanwhile.
 
 **Close-out view (`closeOut`, optional).** On a `done` envelope for a wallet, the script may add a top-level `closeOut` next to `data` (the Platforms sync body never carries it). It is the same view `venue.precheck` prints, with the fair-price detail a close needs:
 
@@ -331,6 +355,13 @@ Field caps, the same as the server's schema (strings are trimmed, then 1 charact
 | `side` (position) | string, at most 20 |
 | `unit` | string, at most 20 |
 | `details[].label` | string, at most 40 |
+| `summary`, `lines` | at most 8 lines each |
+| line `key` | string matching `^[a-z][a-z0-9_]*$`, at most 40, unique per array |
+| line `label` | string, 1 to 40 |
+| line `unit` | string, 1 to 20 |
+| line `value` (`text`) | string, 1 to 120, or null |
+| line `value` (`usd`, `price`, `pct`, `number`) | number, -1e15 to 1e15, or null |
+| line `l10n.ko`, `l10n.zh` | string, 1 to 40 |
 | `valueUsd` (portfolio) | number, 0 to 1e15 |
 | `availableUsd`, position `valueUsd` / `pnlUsd` | number, -1e15 to 1e15 (null where the shape allows) |
 | position `size` | number, -1e15 to 1e15 |

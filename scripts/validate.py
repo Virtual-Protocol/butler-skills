@@ -1719,6 +1719,22 @@ PORTFOLIO_SCRIPT_CODES = ("RATE_LIMITED", "VENUE_DOWN", "NO_CREDENTIAL", "CREDEN
 PORTFOLIO_MAX_POSITIONS = 50
 PORTFOLIO_MAX_ORDERS = 50
 PORTFOLIO_MAX_DETAILS = 8
+DISPLAY_LINES_MAX = 8
+DISPLAY_LINE_KINDS = ("usd", "price", "pct", "number", "time", "date", "text")
+DISPLAY_SHOWS = ("card", "sheet", "none")
+DISPLAY_EMPHASES = ("strong", "warn")
+DISPLAY_L10N_LANGS = ("ko", "zh")
+DISPLAY_KEY_RE = re.compile(r"^[a-z][a-z0-9_]*$")
+DISPLAY_DATE_RE = re.compile(r"^\d{4}-\d{2}-\d{2}$")
+DISPLAY_KEY_MAX = 40
+DISPLAY_LABEL_MAX = 40
+DISPLAY_UNIT_MAX = 20
+DISPLAY_TEXT_MAX = 120
+DISPLAY_L10N_MAX = 40
+DISPLAY_TOLERANCE_USD = 0.05
+DISPLAY_TOLERANCE_SHARE = 0.001
+CASH_LINE_KEY = "cash"
+MARGIN_LINE_KEYS = ("cash", "maintenance_margin", "margin_used", "available")
 PORTFOLIO_MAX_CLOSE_OUT_ROWS = 200
 CLOSE_OUT_MAX_STEPS = 20
 CLOSE_OUT_STEP_KEY_RE = re.compile(r"^[a-z][a-z0-9]*(_[a-z0-9]+)*$")
@@ -1948,6 +1964,129 @@ def _is_iso(v) -> bool:
     except ValueError:
         return False
     return True
+
+
+def _is_date(v) -> bool:
+    if not isinstance(v, str) or not DISPLAY_DATE_RE.match(v):
+        return False
+    try:
+        datetime.strptime(v, "%Y-%m-%d")
+    except ValueError:
+        return False
+    return True
+
+
+def _line_value_ok(kind, value) -> bool:
+    if value is None:
+        return True
+    if kind in ("usd", "price", "pct", "number"):
+        return _usd(value)
+    if kind == "time":
+        return _is_iso(value)
+    if kind == "date":
+        return _is_date(value)
+    return isinstance(value, str) and 1 <= len(value) <= DISPLAY_TEXT_MAX
+
+
+def _check_lines(lines, where: str, errors: list[str]) -> None:
+    if not isinstance(lines, list):
+        errors.append(f"{where}: must be an array")
+        return
+    if len(lines) > DISPLAY_LINES_MAX:
+        errors.append(f"{where}: at most {DISPLAY_LINES_MAX} entries, got {len(lines)}")
+    seen: set[str] = set()
+    for i, line in enumerate(lines[:DISPLAY_LINES_MAX]):
+        at = f"{where}[{i}]"
+        if not isinstance(line, dict):
+            errors.append(f"{at}: must be an object")
+            continue
+        for key in line:
+            if key not in ("key", "label", "kind", "value", "unit", "show", "emphasis", "estimate", "l10n"):
+                errors.append(f"{at}.{key}: unknown key")
+        key = line.get("key")
+        if not isinstance(key, str) or not DISPLAY_KEY_RE.match(key) or len(key) > DISPLAY_KEY_MAX:
+            errors.append(f"{at}.key: must match ^[a-z][a-z0-9_]*$ and be at most {DISPLAY_KEY_MAX} characters")
+        elif key in seen:
+            errors.append(f"{at}.key: {key!r} is used twice in this array")
+        else:
+            seen.add(key)
+        if not _str(DISPLAY_LABEL_MAX)(line.get("label")):
+            errors.append(f"{at}.label: must be a non-empty string of at most {DISPLAY_LABEL_MAX} characters")
+        kind = line.get("kind")
+        if kind not in DISPLAY_LINE_KINDS:
+            errors.append(f"{at}.kind: must be one of " + ", ".join(DISPLAY_LINE_KINDS))
+        if "value" not in line:
+            errors.append(f"{at}.value: required field missing")
+        elif kind in DISPLAY_LINE_KINDS and not _line_value_ok(kind, line["value"]):
+            errors.append(f"{at}.value: does not fit kind {kind!r}")
+        if "unit" in line and not _str(DISPLAY_UNIT_MAX)(line["unit"]):
+            errors.append(f"{at}.unit: must be a non-empty string of at most {DISPLAY_UNIT_MAX} characters")
+        if line.get("show") not in DISPLAY_SHOWS:
+            errors.append(f"{at}.show: must be one of " + ", ".join(DISPLAY_SHOWS))
+        if "emphasis" in line and line["emphasis"] not in DISPLAY_EMPHASES:
+            errors.append(f"{at}.emphasis: must be one of " + ", ".join(DISPLAY_EMPHASES))
+        if "estimate" in line and line["estimate"] is not True:
+            errors.append(f"{at}.estimate: must be true when present")
+        if "l10n" in line:
+            l10n = line["l10n"]
+            if not isinstance(l10n, dict):
+                errors.append(f"{at}.l10n: must be an object with ko and/or zh")
+            else:
+                for lang, text in l10n.items():
+                    if lang not in DISPLAY_L10N_LANGS:
+                        errors.append(f"{at}.l10n.{lang}: unknown key")
+                    elif not _str(DISPLAY_L10N_MAX)(text):
+                        errors.append(f"{at}.l10n.{lang}: must be a non-empty string of at most {DISPLAY_L10N_MAX} characters")
+
+
+def _line_figure(lines, key):
+    if not isinstance(lines, list):
+        return None
+    for line in lines:
+        if isinstance(line, dict) and line.get("key") == key and _is_num(line.get("value")):
+            return line["value"]
+    return None
+
+
+def _tolerance(value_usd) -> float:
+    return max(DISPLAY_TOLERANCE_USD, DISPLAY_TOLERANCE_SHARE * abs(value_usd))
+
+
+def _check_display_sums(data, errors: list[str]) -> None:
+    summary = data.get("summary")
+    positions = [p for p in data.get("positions", []) if isinstance(p, dict)]
+    has_summary = isinstance(summary, list) and len(summary) > 0
+    has_position_lines = any(isinstance(p.get("lines"), list) and p["lines"] for p in positions)
+    if not has_summary and not has_position_lines:
+        return
+    value_usd = data.get("valueUsd")
+    if _is_num(value_usd):
+        cash = _line_figure(summary, CASH_LINE_KEY) if has_summary else None
+        values = [p.get("valueUsd") for p in positions]
+        if all(_is_num(v) for v in values):
+            total = (cash or 0) + sum(values)
+            if abs(total - value_usd) > _tolerance(value_usd):
+                errors.append(
+                    f"data.valueUsd: {value_usd} does not equal the cash line plus the positions' valueUsd ({total:.2f})"
+                )
+        else:
+            errors.append("data.positions: every position needs a numeric valueUsd when display lines are present")
+    if not has_summary:
+        return
+    keys = {line.get("key") for line in summary if isinstance(line, dict)}
+    if not keys.intersection(MARGIN_LINE_KEYS):
+        return
+    missing = [k for k in MARGIN_LINE_KEYS if k not in keys]
+    if missing:
+        errors.append("data.summary: a margin venue needs all of " + ", ".join(MARGIN_LINE_KEYS) + "; missing " + ", ".join(missing))
+        return
+    cash = _line_figure(summary, "cash")
+    maintenance = _line_figure(summary, "maintenance_margin")
+    available = _line_figure(summary, "available")
+    if cash is not None and maintenance is not None and available is not None:
+        expected = max(cash - maintenance, 0)
+        if abs(available - expected) > _tolerance(cash):
+            errors.append(f"data.summary: available is {available}, expected max(cash - maintenance_margin, 0) = {expected:.2f}")
 
 
 def _check_i18n(obj, where: str, maximum: int, errors: list[str], no_figures: bool = False) -> None:
@@ -2245,6 +2384,7 @@ def check_portfolio_output(envelope) -> list[str]:
         "availableUsd": (True, _opt(_usd), "a number within +-1e15 or null"),
         "positions": (True, lambda v: isinstance(v, list), "an array"),
         "orders": (True, _opt(lambda v: isinstance(v, list)), "an array or null"),
+        "summary": (False, lambda v: isinstance(v, list), "an array"),
     }, errors)
     if "notices" in envelope:
         _check_notices(envelope["notices"], errors)
@@ -2255,6 +2395,8 @@ def check_portfolio_output(envelope) -> list[str]:
     data = envelope.get("data")
     if not isinstance(data, dict):
         return errors
+    if isinstance(data.get("summary"), list):
+        _check_lines(data["summary"], "data.summary", errors)
     positions = data.get("positions")
     if isinstance(positions, list):
         if len(positions) > PORTFOLIO_MAX_POSITIONS:
@@ -2273,7 +2415,10 @@ def check_portfolio_output(envelope) -> list[str]:
                 "valueUsd": (True, _opt(_usd), "a number within +-1e15 or null"),
                 "pnlUsd": (True, _opt(_usd), "a number within +-1e15 or null"),
                 "details": (False, lambda v: isinstance(v, list), "an array"),
+                "lines": (False, lambda v: isinstance(v, list), "an array"),
             }, errors)
+            if isinstance(p, dict) and isinstance(p.get("lines"), list):
+                _check_lines(p["lines"], f"{where}.lines", errors)
             details = p.get("details") if isinstance(p, dict) else None
             if isinstance(details, list):
                 if len(details) > PORTFOLIO_MAX_DETAILS:
@@ -2283,6 +2428,7 @@ def check_portfolio_output(envelope) -> list[str]:
                         "label": (True, _str(40), "a non-empty string of at most 40 characters"),
                         "value": (True, _str(120), "a non-empty string of at most 120 characters"),
                     }, errors)
+    _check_display_sums(data, errors)
     orders = data.get("orders")
     if isinstance(orders, list):
         if len(orders) > PORTFOLIO_MAX_ORDERS:

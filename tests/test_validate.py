@@ -2613,3 +2613,113 @@ def test_skill_repo_over_the_repo_cap_is_refused(tmp_path):
     (d / "tests" / "huge.bin").write_bytes(b"\0" * (validate.MAX_SKILL_REPO_BYTES + 1))
     ok, result = check_skill(d)
     assert any(f"bytes in total, must be <= {validate.MAX_SKILL_REPO_BYTES}" in e for e in result["errors"])
+
+
+def _line(key="cash", kind="usd", value=100.0, **over):
+    return {"key": key, "label": key.replace("_", " ").title(), "kind": kind, "value": value, "show": "card", **over}
+
+
+def _display_envelope(summary=None, position_lines=None, value_usd=99.51, position_value=-3.5):
+    env = _good_portfolio_envelope()
+    data = env["data"]
+    data["valueUsd"] = value_usd
+    data["positions"][0]["valueUsd"] = position_value
+    if position_lines is not None:
+        data["positions"][0]["lines"] = position_lines
+    if summary is not None:
+        data["summary"] = summary
+    return env
+
+
+def _margin_summary(cash=103.01, maintenance=29.51, used=29.7, available=73.5):
+    return [
+        _line("cash", value=cash),
+        _line("maintenance_margin", value=maintenance),
+        _line("margin_used", kind="pct", value=used),
+        _line("available", value=available),
+    ]
+
+
+def test_display_lines_accepted_on_summary_and_positions():
+    env = _display_envelope(
+        summary=_margin_summary(),
+        position_lines=[
+            _line("buyback_now", value=9.4, emphasis="strong"),
+            _line("expires", kind="time", value="2026-12-18T08:00:00Z"),
+            _line("note", kind="text", value=None, l10n={"ko": "메모", "zh": "备注"}, estimate=True, unit="x"),
+            _line("day", kind="date", value="2026-12-18", show="sheet"),
+        ],
+    )
+    assert validate.check_portfolio_output(env) == []
+
+
+def test_display_adds_up_passes_and_fails_by_five_dollars():
+    assert validate.check_portfolio_output(_display_envelope(summary=_margin_summary(), value_usd=99.51)) == []
+    errors = validate.check_portfolio_output(_display_envelope(summary=_margin_summary(), value_usd=104.51))
+    assert any("data.valueUsd" in e for e in errors), errors
+
+
+def test_display_adds_up_counts_missing_cash_as_zero():
+    env = _display_envelope(position_lines=[_line("buyback_now", value=1)], value_usd=3.5, position_value=3.5)
+    assert validate.check_portfolio_output(env) == []
+
+
+def test_display_null_position_value_fails():
+    env = _display_envelope(summary=_margin_summary(), position_value=None)
+    assert any("numeric valueUsd" in e for e in validate.check_portfolio_output(env))
+
+
+def test_display_absent_means_no_sum_check():
+    env = _good_portfolio_envelope()
+    env["data"]["valueUsd"] = 999
+    assert validate.check_portfolio_output(env) == []
+
+
+def test_margin_venue_needs_all_four_keys():
+    summary = [s for s in _margin_summary() if s["key"] != "margin_used"]
+    errors = validate.check_portfolio_output(_display_envelope(summary=summary))
+    assert any("margin_used" in e for e in errors), errors
+    errors = validate.check_portfolio_output(_display_envelope(summary=[_line("maintenance_margin", value=1)], value_usd=3.5, position_value=3.5))
+    assert any("margin venue" in e for e in errors), errors
+
+
+def test_margin_available_must_be_cash_minus_maintenance_floored_at_zero():
+    errors = validate.check_portfolio_output(_display_envelope(summary=_margin_summary(available=80.0)))
+    assert any("available" in e for e in errors), errors
+    floored = _margin_summary(cash=10.0, maintenance=29.51, available=0)
+    assert validate.check_portfolio_output(_display_envelope(summary=floored, value_usd=6.5, position_value=-3.5)) == []
+
+
+@pytest.mark.parametrize("line,needle", [
+    (_line(key="Cash"), "key"),
+    (_line(key="x" * 41), "key"),
+    (_line(label=""), "label"),
+    (_line(label="x" * 41), "label"),
+    (_line(kind="money"), "kind"),
+    (_line(value="5"), "value"),
+    (_line(value=2e15), "value"),
+    (_line(kind="time", value="2026-12-18T08:00:00"), "value"),
+    (_line(kind="date", value="2026-13-40"), "value"),
+    (_line(kind="text", value="x" * 121), "value"),
+    (_line(unit="x" * 21), "unit"),
+    (_line(show="top"), "show"),
+    (_line(emphasis="loud"), "emphasis"),
+    (_line(estimate=False), "estimate"),
+    (_line(l10n={"ja": "x"}), "l10n.ja"),
+    (_line(l10n={"ko": "x" * 41}), "l10n.ko"),
+    ({**_line(), "extra": 1}, "extra"),
+])
+def test_display_line_rules(line, needle):
+    errors = validate.check_portfolio_output(_display_envelope(position_lines=[line], value_usd=3.5, position_value=3.5))
+    assert any(needle in e for e in errors), errors
+
+
+def test_display_line_caps_match_the_server():
+    ok = [_line(f"k{i}", value=0) for i in range(8)]
+    assert validate.check_portfolio_output(_display_envelope(position_lines=ok, value_usd=3.5, position_value=3.5)) == []
+    errors = validate.check_portfolio_output(_display_envelope(position_lines=ok + [_line("k9")], value_usd=3.5, position_value=3.5))
+    assert any("at most 8" in e for e in errors), errors
+    errors = validate.check_portfolio_output(_display_envelope(position_lines=[_line("a"), _line("a")], value_usd=3.5, position_value=3.5))
+    assert any("used twice" in e for e in errors), errors
+    edge = _line("a", label="x" * 40, unit="x" * 20, l10n={"ko": "x" * 40, "zh": "x" * 40})
+    assert validate.check_portfolio_output(_display_envelope(position_lines=[edge], value_usd=3.5, position_value=3.5)) == []
