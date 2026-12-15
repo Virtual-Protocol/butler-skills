@@ -1,6 +1,6 @@
 {
   "schemaVersion": 3,
-  "generatedAt": "2026-12-15T11:33:58Z",
+  "generatedAt": "2026-12-15T12:41:53Z",
   "templates": [
     {
       "name": "copytrade",
@@ -326,8 +326,8 @@
       ],
       "source": {
         "repo": "Virtual-Protocol/butler-skill-ondoperps-xyz",
-        "ref": "v0.5.0-copy-test.1",
-        "commit": "d72f67b27cce395dac61631c1f6af73835f5d18f",
+        "ref": "v0.5.0-copy-test.2",
+        "commit": "c016d86f929fab67b342a925542229475f46d4b1",
         "path": "templates/ondo-coin-hedge"
       },
       "files": [
@@ -380,8 +380,8 @@
       ],
       "source": {
         "repo": "Virtual-Protocol/butler-skill-ondoperps-xyz",
-        "ref": "v0.5.0-copy-test.1",
-        "commit": "d72f67b27cce395dac61631c1f6af73835f5d18f",
+        "ref": "v0.5.0-copy-test.2",
+        "commit": "c016d86f929fab67b342a925542229475f46d4b1",
         "path": "templates/ondo-delta-neutral"
       },
       "files": [
@@ -436,8 +436,8 @@
       ],
       "source": {
         "repo": "Virtual-Protocol/butler-skill-ondoperps-xyz",
-        "ref": "v0.5.0-copy-test.1",
-        "commit": "d72f67b27cce395dac61631c1f6af73835f5d18f",
+        "ref": "v0.5.0-copy-test.2",
+        "commit": "c016d86f929fab67b342a925542229475f46d4b1",
         "path": "templates/ondo-trade"
       },
       "files": [
@@ -1577,7 +1577,7 @@
         "icon": "assets/icon.svg"
       },
       "venue": {
-        "id": "ondoperps-xyz",
+        "id": "ondo-perps",
         "precheck": [
           "python3",
           "scripts/venue.py",
@@ -1624,14 +1624,14 @@
       },
       "source": {
         "repo": "Virtual-Protocol/butler-skill-ondoperps-xyz",
-        "ref": "v0.5.0-copy-test.1",
-        "commit": "d72f67b27cce395dac61631c1f6af73835f5d18f"
+        "ref": "v0.5.0-copy-test.2",
+        "commit": "c016d86f929fab67b342a925542229475f46d4b1"
       },
       "files": [
         {
           "path": "SKILL.md",
-          "sha256": "c290285dcf1852a9acb9e10d02d7aadc5811f3ee464cae092c04a2e4f459a5a9",
-          "bytes": 12766
+          "sha256": "2b3e505256093826513ac3ab6ce8d862e0af44e60f3515903019fcd41045c63f",
+          "bytes": 12763
         },
         {
           "path": "references/account-key.md",
@@ -1685,8 +1685,8 @@
         },
         {
           "path": "scripts/ondo.py",
-          "sha256": "eab5f6dbf27bdb1c4cfbdcda27943da034ef94d8e4ff627871f45d180541de94",
-          "bytes": 187253
+          "sha256": "9b0087e2f9297a6f02ca4fd3356a1d548b288951538e03b7e3e98ba952d84bae",
+          "bytes": 187273
         },
         {
           "path": "scripts/portfolio.py",
@@ -1700,8 +1700,8 @@
         },
         {
           "path": "scripts/venue.py",
-          "sha256": "451923e18dad9742646807aed38f40e600e28225e2abe80bd1f066b51fca4dc9",
-          "bytes": 31238
+          "sha256": "354acedefb2f6cb480fee0e4a40af7b57a276c8edbbcbffa8c9d5a72fc33686e",
+          "bytes": 31235
         }
       ]
     },
