@@ -627,3 +627,92 @@ def test_a_skill_template_replaces_the_templates_json_entry_of_the_same_name(tmp
 def test_a_templates_json_entry_no_skill_ships_is_still_published(tmp_path, monkeypatch):
     index = _build(tmp_path, monkeypatch, skills=[{"name": "valid", "repo": _skill_repo(tmp_path / "skill-src"), "ref": "main"}])
     assert [(r["name"], r["version"]) for r in index["templates"]] == [("dca", 2)]
+
+
+# --- metadata.butler.copy --------------------------------------------------------------------
+
+_COPY = {
+    "schema": 1,
+    "markets": ["options"],
+    "entry": "scripts/venue.py",
+    "setup": ["python3", "scripts/venue.py", "copy-setup"],
+    "copy": ["python3", "scripts/venue.py", "copy"],
+    "watch": ["python3", "scripts/venue.py", "copy-watch"],
+    "grant": ["python3", "scripts/venue.py", "copy-grant"],
+    "hosts": ["api.venue.example"],
+    "minDepositUsd": 30,
+}
+
+_COPY_VENUE = {
+    "id": "valid",
+    "precheck": ["python3", "scripts/venue.py", "precheck"],
+    "withdraw": ["python3", "scripts/venue.py", "withdraw"],
+}
+
+
+def _copy_skill_repo(root: Path, copy: dict | None = None) -> str:
+    shutil.copytree(SKILL_FIXTURES / "valid", root)
+    md = root / "SKILL.md"
+    bins = '"requires":{"bins":["acp","bevo-read","bevo-notify"]}'
+    block = json.dumps(_COPY if copy is None else copy, separators=(",", ":"))
+    venue = json.dumps(_COPY_VENUE, separators=(",", ":"))
+    text = md.read_text()
+    assert bins in text
+    md.write_text(
+        text.replace(bins, bins[:-2] + ',"python3"]}' + ',"venue":' + venue + ',"copy":' + block, 1)
+        + "\nCopies run `scripts/venue.py copy`.\n"
+    )
+    (root / "scripts").mkdir()
+    (root / "scripts" / "venue.py").write_text("# fixture\nap.add_argument('--idempotency-key')\nap.add_argument('--usd')\n")
+    git("init", "-q", "-b", "main", cwd=root)
+    git("add", "-A", cwd=root)
+    git("commit", "-q", "-m", "init", cwd=root)
+    return root.as_uri()
+
+
+def test_a_skill_row_carries_its_copy_block_and_others_have_none(tmp_path, monkeypatch):
+    index = _build(tmp_path, monkeypatch, live={"skills": []}, skills=[
+        {"name": "valid", "repo": _copy_skill_repo(tmp_path / "with"), "ref": "main"},
+        {"name": "requires-skill", "repo": _skill_repo(tmp_path / "without", "requires-skill"), "ref": "main"},
+    ])
+    rows = {row["name"]: row for row in index["skills"]}
+    assert rows["valid"]["copy"] == _COPY
+    assert rows["valid"]["venue"] == _COPY_VENUE
+    assert "copy" not in rows["requires-skill"] and "venue" not in rows["requires-skill"]
+    skill_schema = json.loads((REPO_ROOT / "schema" / "index.schema.json").read_text())["definitions"]["skill"]
+    for row in rows.values():
+        assert set(skill_schema["required"]) <= set(row) <= set(skill_schema["properties"])
+    copy_schema = skill_schema["properties"]["copy"]
+    assert set(copy_schema["required"]) <= set(rows["valid"]["copy"]) <= set(copy_schema["properties"])
+    venue_schema = skill_schema["properties"]["venue"]
+    assert set(venue_schema["required"]) == set(rows["valid"]["venue"])
+    assert skill_schema["dependencies"] == {"copy": ["venue"]}
+
+
+def test_an_unreachable_live_index_is_fatal_when_a_skill_is_copyable(tmp_path, monkeypatch):
+    listing = [{"name": "valid", "repo": _copy_skill_repo(tmp_path / "skill-src"), "ref": "main"}]
+    with pytest.raises(SystemExit) as e:
+        _build(tmp_path, monkeypatch, skills=listing, dry_run=True)  # no live file written
+    assert "metadata.butler.copy" in str(e.value) and "cannot be skipped" in str(e.value)
+
+
+def test_a_version_that_becomes_copyable_is_called_out(tmp_path, monkeypatch, capsys):
+    summary = tmp_path / "summary.md"
+    monkeypatch.setenv("GITHUB_STEP_SUMMARY", str(summary))
+    live = {"skills": [{"name": "valid", "version": "0.9.0", "files": []}]}
+    _build(tmp_path, monkeypatch, live=live, dry_run=True,
+           skills=[{"name": "valid", "repo": _copy_skill_repo(tmp_path / "skill-src"), "ref": "main"}])
+    out = capsys.readouterr().out
+    assert "::warning title=Copyable skill::valid@1.0.0 becomes copyable" in out
+    assert "valid@1.0.0 becomes copyable" in summary.read_text()
+
+
+def test_a_changed_copy_block_is_called_out_and_an_unchanged_one_is_not(tmp_path, monkeypatch, capsys):
+    live = {"skills": [{"name": "valid", "version": "0.9.0", "files": [], "copy": {**_COPY, "minDepositUsd": 20}}]}
+    _build(tmp_path / "a", monkeypatch, live=live, dry_run=True,
+           skills=[{"name": "valid", "repo": _copy_skill_repo(tmp_path / "a" / "src"), "ref": "main"}])
+    assert "valid@1.0.0 changes its copy block (was 0.9.0)" in capsys.readouterr().out
+    same = {"skills": [{"name": "valid", "version": "0.9.0", "files": [], "copy": _COPY}]}
+    _build(tmp_path / "b", monkeypatch, live=same, dry_run=True,
+           skills=[{"name": "valid", "repo": _copy_skill_repo(tmp_path / "b" / "src"), "ref": "main"}])
+    assert "Copyable skill" not in capsys.readouterr().out

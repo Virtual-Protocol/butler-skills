@@ -411,7 +411,7 @@ def validate_skills(cloned: list[tuple[dict, Path]]) -> None:
 
 def collect_skill(skill_dir: Path, entry: dict) -> dict:
     """One `skills[]` row, read out of a checkout that already validated. `maxSteps`
-    is on the row only when the skill sets one, as is `portfolio`; `requires.skills` is
+    is on the row only when the skill sets one, as are `portfolio`, `venue` and `copy`; `requires.skills` is
     always there, [] when the skill builds on no other."""
     v = validator()
     issues = v.Issues()
@@ -446,6 +446,17 @@ def collect_skill(skill_dir: Path, entry: dict) -> dict:
         }
         if portfolio.get("icon") is not None:
             row["portfolio"]["icon"] = portfolio["icon"]
+    if butler.get("venue") is not None:
+        venue = butler["venue"]
+        row["venue"] = {
+            "id": venue["id"],
+            "precheck": list(venue["precheck"]),
+            "withdraw": list(venue["withdraw"]),
+        }
+    if butler.get("copy") is not None:
+        # The copy-trading contract, verbatim: the platform treats a listed version that has it as
+        # copyable and reads its markets, commands and minimum from this row.
+        row["copy"] = json.loads(json.dumps(butler["copy"]))
     row["source"] = source_block(skill_dir, entry)
     row["files"] = files
     return row
@@ -499,19 +510,64 @@ def live_index_url(flag: str | None) -> str:
     return flag or os.environ.get(LIVE_INDEX_ENV) or LIVE_INDEX_URL
 
 
-def fetch_live_index(url: str) -> dict | None:
+def fetch_live_index(url: str, required: bool = False) -> dict | None:
     """The index Pages serves right now, or None (with a warning) when it cannot be
-    read — a first publish, an outage, or no network must not block a build."""
+    read — a first publish, an outage, or no network must not block a build. With
+    `required` (a copyable skill is in the build) it must be read: copiers run that
+    code, so a re-pointed tag may never slip through unchecked."""
+    problem = None
     try:
         with urllib.request.urlopen(url, timeout=30) as resp:
             index = json.loads(resp.read().decode("utf-8"))
     except (urllib.error.URLError, OSError, TimeoutError, ValueError) as exc:
-        print(f"WARN  could not read the live index at {url} ({exc}); skipping the skill immutability check")
-        return None
-    if not isinstance(index, dict):
-        print(f"WARN  the live index at {url} is not a JSON object; skipping the skill immutability check")
-        return None
-    return index
+        problem = f"could not read the live index at {url} ({exc})"
+    else:
+        if not isinstance(index, dict):
+            problem = f"the live index at {url} is not a JSON object"
+    if problem is None:
+        return index
+    if required:
+        raise SystemExit(
+            f"{problem}: a skill with metadata.butler.copy is in this build, and its immutability "
+            "check cannot be skipped — retry once the live index is reachable"
+        )
+    print(f"WARN  {problem}; skipping the skill immutability check")
+    return None
+
+
+def copy_callouts(rows: list[dict], live: dict | None) -> list[str]:
+    """One line per skill version this build makes copyable, or whose copy block differs from the
+    newest version of that skill the live index serves: the decision a reviewer approves."""
+    live_rows = live.get("skills") if isinstance(live, dict) else None
+    newest: dict[str, dict] = {}
+    for r in live_rows if isinstance(live_rows, list) else []:
+        if isinstance(r, dict) and isinstance(r.get("name"), str) and not r.get("yanked"):
+            newest[r["name"]] = r
+    out = []
+    for row in rows:
+        copy = row.get("copy")
+        before = newest.get(row["name"])
+        if before is not None and before.get("version") == row["version"]:
+            continue
+        old = before.get("copy") if before else None
+        if copy is not None and old is None:
+            out.append(f"{row['name']}@{row['version']} becomes copyable: copiers' wallets will run its copy commands")
+        elif copy is not None and copy != old:
+            out.append(f"{row['name']}@{row['version']} changes its copy block (was {before['version']})")
+        elif copy is None and old is not None:
+            out.append(f"{row['name']}@{row['version']} drops its copy block: it is no longer copyable")
+    return out
+
+
+def announce_copy_callouts(lines: list[str]) -> None:
+    """GitHub annotations, plus the job summary when there is one, so the PR shows the decision."""
+    for line in lines:
+        print(f"::warning title=Copyable skill::{line}")
+    summary = os.environ.get("GITHUB_STEP_SUMMARY")
+    if lines and summary:
+        with open(summary, "a", encoding="utf-8") as fh:
+            fh.write("### Copyable skills\n\nA maintainer approves each of these:\n\n")
+            fh.writelines(f"- {line}\n" for line in lines)
 
 
 def _file_set(files) -> frozenset:
@@ -686,7 +742,10 @@ def main() -> int:
         check_skill_dependencies([row for row, _ in skill_rows], {e["name"] for e in skill_registry})
         skill_tombstones = skill_tombstone_entries(skill_yanked)
         if skill_rows:
-            check_skill_immutability([row for row, _ in skill_rows], fetch_live_index(live_index_url(args.live_index)))
+            rows = [row for row, _ in skill_rows]
+            live = fetch_live_index(live_index_url(args.live_index), required=any("copy" in r for r in rows))
+            check_skill_immutability(rows, live)
+            announce_copy_callouts(copy_callouts(rows, live))
 
         shipped = skill_templates(skill_rows, skill_registry)
         for entry in registry:
