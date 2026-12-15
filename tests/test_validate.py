@@ -2332,9 +2332,18 @@ def test_a_copyable_skill_must_declare_a_venue(tmp_path):
     assert any("metadata.butler.venue: required for a copyable skill" in e for e in errors), errors
 
 
-def test_a_copyable_skills_venue_id_is_its_name(tmp_path):
-    errors = _copy_errors(_copy_skill(tmp_path, venue={**_VENUE, "id": "polymarket"}))
-    assert any("venue.id: must equal the skill's name, 'foo'" in e for e in errors), errors
+def test_a_copyable_skills_venue_id_need_not_be_its_name(tmp_path):
+    # The platform maps a skill to its venue by the id the index publishes.
+    assert _copy_errors(_copy_skill(tmp_path, venue={**_VENUE, "id": "foo-venue"})) == []
+
+
+def test_a_venue_id_is_unique_across_the_registry_and_never_another_skills_name():
+    errors = validate.venue_id_errors({"a": "shared", "b": "shared", "c": "own"})
+    assert set(errors) == {"a", "b"}
+    assert "also declared by b" in errors["a"][0]
+    errors = validate.venue_id_errors({"a": "b", "b": "own"})
+    assert set(errors) == {"a"} and "name of another listed skill" in errors["a"][0]
+    assert validate.venue_id_errors({"a": "a", "b": "b-venue", "c": None}) == {}
 
 
 def test_a_copyable_skills_withdraw_must_take_an_idempotency_key(tmp_path):
@@ -2385,13 +2394,15 @@ def test_a_copyable_skills_withdraw_must_run_a_published_script(tmp_path):
     assert any("venue.withdraw: must run a published script" in e for e in errors), errors
 
 
-def test_a_copyable_skill_name_is_at_most_32_characters(tmp_path):
+def test_a_copyable_skill_name_may_be_long_its_venue_id_may_not(tmp_path):
+    # The name is not the venue id: only the id is held to the runtime's 32 characters.
     name = "a" * 33
-    d = _copy_skill(tmp_path, venue={**_COPY_VENUE, "id": name})
+    d = _copy_skill(tmp_path / "long-name", venue={**_COPY_VENUE, "id": "short-venue"})
     md = d / "SKILL.md"
     md.write_text(md.read_text().replace("name: foo", f"name: {name}", 1))
-    errors = _copy_errors(d)
-    assert any(e.startswith("name:") and "at most 32 characters in a copyable skill" in e for e in errors), errors
+    assert not any("venue" in e or "32 characters" in e for e in _copy_errors(d)), _copy_errors(d)
+    d = _copy_skill(tmp_path / "long-id", venue={**_COPY_VENUE, "id": name})
+    assert any("venue.id" in e and "at most 32 characters" in e for e in _copy_errors(d)), _copy_errors(d)
 
 
 def test_a_venue_without_copy_needs_no_idempotency_key_or_matching_id(tmp_path):
