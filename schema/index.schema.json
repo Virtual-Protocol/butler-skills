@@ -101,10 +101,25 @@
         "zh": { "type": "string", "minLength": 1, "maxLength": 200 }
       }
     },
+    "copyCommand": {
+      "description": "An argv the copy program or the Butler runtime runs from the skill's directory: an interpreter, then the block's entry script, then its arguments; at most 16 elements.",
+      "type": "array",
+      "minItems": 2,
+      "maxItems": 16,
+      "items": { "type": "string", "minLength": 1 }
+    },
+    "venueCommand": {
+      "description": "An argv the Butler runs from the skill's directory, before it appends --walletid, --address, --json (and for withdraw --all or --cash, and optionally --idempotency-key).",
+      "type": "array",
+      "minItems": 1,
+      "maxItems": 8,
+      "items": { "type": "string", "minLength": 1, "maxLength": 200 }
+    },
     "skill": {
       "type": "object",
       "additionalProperties": false,
       "required": ["name", "version", "description", "keywords", "moneyMoving", "requires", "source", "files"],
+      "dependencies": { "copy": ["venue"] },
       "properties": {
         "name": { "$ref": "#/definitions/skillName" },
         "version": { "$ref": "#/definitions/semver" },
@@ -117,6 +132,48 @@
           "type": "integer",
           "minimum": 20,
           "maximum": 500
+        },
+        "copy": {
+          "description": "Present only when the skill implements copy trading (metadata.butler.copy). A listed version with it is copyable: the platform reads its markets, commands and minimum deposit from here. A copy leaves the venue through the row's venue.withdraw.",
+          "type": "object",
+          "additionalProperties": false,
+          "required": ["schema", "markets", "entry", "setup", "copy", "watch", "grant", "hosts", "minDepositUsd"],
+          "properties": {
+            "schema": { "const": 1 },
+            "markets": {
+              "type": "array",
+              "minItems": 1,
+              "uniqueItems": true,
+              "items": { "enum": ["spot", "perps", "options", "prediction"] }
+            },
+            "entry": { "type": "string", "pattern": "^scripts/.+\\.(mjs|py)$" },
+            "setup": { "$ref": "#/definitions/copyCommand" },
+            "copy": { "$ref": "#/definitions/copyCommand" },
+            "watch": { "$ref": "#/definitions/copyCommand" },
+            "grant": { "$ref": "#/definitions/copyCommand" },
+            "hosts": {
+              "description": "The hosts watch and grant may contact; the platform verifier allows network egress only to these.",
+              "type": "array",
+              "minItems": 1,
+              "maxItems": 8,
+              "uniqueItems": true,
+              "items": { "type": "string", "pattern": "^(?=.{1,253}$)([a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?\\.)+[a-z]{1,63}$" }
+            },
+            "minDepositUsd": { "type": "number", "exclusiveMinimum": 0, "maximum": 1000000 },
+            "signalExpirySec": { "type": "integer", "minimum": 30, "maximum": 3600 },
+            "watchEverySec": { "type": "integer", "minimum": 15, "maximum": 600 }
+          }
+        },
+        "venue": {
+          "description": "Present only when the skill holds money on an outside venue (metadata.butler.venue): the argvs the Butler runs to check (precheck) and empty (withdraw) it. Every skill with a copy block has one, its id equal to the skill's name.",
+          "type": "object",
+          "additionalProperties": false,
+          "required": ["id", "precheck", "withdraw"],
+          "properties": {
+            "id": { "type": "string", "pattern": "^[a-z0-9]+(-[a-z0-9]+)*$", "maxLength": 32 },
+            "precheck": { "$ref": "#/definitions/venueCommand" },
+            "withdraw": { "$ref": "#/definitions/venueCommand" }
+          }
         },
         "portfolio": {
           "description": "Present only when the skill declares a read-only portfolio script: the container runs it to sync what the owner holds on the venue.",
