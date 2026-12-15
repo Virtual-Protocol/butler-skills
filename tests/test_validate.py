@@ -3054,3 +3054,65 @@ def test_read_skill_copy_reads_the_block(tmp_path):
     d = _copy_skill(tmp_path)
     assert validate.read_skill_copy(d) == _COPY
     assert validate.read_skill_copy(write_skill(tmp_path / "plain")) is None
+
+
+_PURPOSE_BUTLER = {
+    "moneyMoving": True,
+    "keywords": ["fixture"],
+    "requires": {"bins": ["acp", "bevo-read", "bevo-notify", "python3"]},
+    "portfolio": {"script": "scripts/portfolio.py", "site": "https://venue.example", "name": "Venue", "chains": [1]},
+}
+
+
+def _purpose_skill(tmp_path, script="", skill_extra="", ref=None):
+    d = write_skill(
+        tmp_path, "foo",
+        fm={"metadata": json.dumps({"butler": _PURPOSE_BUTLER}, separators=(",", ":"))},
+        body=VALID_SKILL_BODY + skill_extra,
+    )
+    (d / "scripts").mkdir(exist_ok=True)
+    (d / "scripts" / "portfolio.py").write_text(script or "# fixture\n")
+    if ref is not None:
+        (d / "references").mkdir(exist_ok=True)
+        (d / "references" / "deposit.md").write_text(ref)
+    return d
+
+
+def _purpose_errors(d):
+    ok, result = check_skill(d)
+    return [e for e in result["errors"] if "--purpose" in e or "--venue" in e]
+
+
+def test_purpose_flags_typed_in_skill_md_fail(tmp_path):
+    d = _purpose_skill(tmp_path, skill_extra="\n```\nacp trade send --purpose deposit --venue Venue\n```\n")
+    assert _purpose_errors(d)
+
+
+def test_purpose_flags_typed_in_reference_fail(tmp_path):
+    d = _purpose_skill(tmp_path, ref="# Deposit\n\nRun `acp trade send --to 0xabc --venue Venue`.\n")
+    assert _purpose_errors(d)
+
+
+def test_purpose_flags_continued_line_fail(tmp_path):
+    d = _purpose_skill(tmp_path, ref="# Deposit\n\n```\nacp trade send \\\n  --purpose deposit\n```\n")
+    assert _purpose_errors(d)
+
+
+def test_purpose_flags_mentioned_with_negation_pass(tmp_path):
+    d = _purpose_skill(tmp_path, ref="# Deposit\n\nNever type --purpose or --venue on `acp trade`.\n")
+    assert _purpose_errors(d) == []
+
+
+def test_script_venue_literal_matching_portfolio_name_passes(tmp_path):
+    d = _purpose_skill(tmp_path, script='cmd = ["acp", "trade", "send", "--venue", "Venue"]\n')
+    assert _purpose_errors(d) == []
+
+
+def test_script_venue_literal_mismatching_portfolio_name_fails(tmp_path):
+    d = _purpose_skill(tmp_path, script='cmd = ["acp", "trade", "send", "--venue", "Other"]\n')
+    assert any("portfolio.name" in e for e in _purpose_errors(d))
+
+
+def test_script_venue_computed_value_is_skipped(tmp_path):
+    d = _purpose_skill(tmp_path, script='cmd = ["acp", "trade", "send", "--venue", NAME]\n')
+    assert _purpose_errors(d) == []

@@ -2764,6 +2764,51 @@ MONEY_IN_TRANSIT_HEADING = re.compile(r"^##\s+Money in transit\s*$", re.I | re.M
 MONEY_IN_TRANSIT_COLUMNS = 4
 
 
+TRADE_PURPOSE_FLAG_RE = re.compile(r"--(?:purpose|venue)\b")
+TRADE_NEGATION_RE = re.compile(r"\b(?:never|not|don't|do not|must not|without)\b", re.I)
+SCRIPT_VENUE_LITERAL_RES = (
+    re.compile(r"""["']--venue["']\s*,\s*(["'])([^"'\n]*)\1"""),
+    re.compile(r"""["']--venue=([^"'\n]*)["']"""),
+)
+
+
+def check_trade_purpose_text(rel: str, text: str, issues: Issues) -> None:
+    logical: list[tuple[int, str]] = []
+    pending, start = "", 0
+    for idx, raw in enumerate(text.splitlines(), 1):
+        if not pending:
+            start = idx
+        if raw.rstrip().endswith("\\"):
+            pending += raw.rstrip()[:-1] + " "
+            continue
+        logical.append((start, pending + raw))
+        pending = ""
+    if pending:
+        logical.append((start, pending))
+    for line_no, line in logical:
+        if "acp trade" in line and TRADE_PURPOSE_FLAG_RE.search(line) and not TRADE_NEGATION_RE.search(line):
+            issues.error(
+                f"{rel}:{line_no}",
+                "never instruct typing --purpose or --venue on `acp trade`: the skill's own script adds "
+                "them when BUTLER_TRADE_PURPOSE=1 (SKILL_STANDARD.md, Deposit purpose)",
+            )
+
+
+def check_script_trade_venue(skill_dir: Path, rel: str, portfolio_name: str, issues: Issues) -> None:
+    try:
+        text = (skill_dir / rel).read_text(encoding="utf-8", errors="replace")
+    except OSError:
+        return
+    for regex in SCRIPT_VENUE_LITERAL_RES:
+        for m in regex.finditer(text):
+            value = m.group(m.lastindex)
+            if value != portfolio_name:
+                issues.error(
+                    rel,
+                    f"--venue value {value!r} must equal metadata.butler.portfolio.name {portfolio_name!r}",
+                )
+
+
 def check_money_in_transit(skill_dir: Path, standalone: bool, issues: Issues) -> None:
     """A venue skill's README answers, per direction, how money that left one side and has not
     reached the other is recorded and proven: a "Money in transit" table with a Deposit row and a
@@ -3400,6 +3445,12 @@ def validate_skill(
         check_venue_moves(skill_dir, published, issues)
     if butler and "portfolio" in butler:
         check_skill_portfolio(butler["portfolio"], skill_dir, fm["_body"], issues, published)
+        pf = butler["portfolio"]
+        pname = pf.get("name") if isinstance(pf, dict) else None
+        if isinstance(pname, str):
+            for rel in published:
+                if rel.startswith("scripts/"):
+                    check_script_trade_venue(skill_dir, rel, pname, issues)
     if butler and "templates" in butler:
         check_skill_templates(butler["templates"], skill_dir, reserved, issues)
     if butler and "copy" in butler:
@@ -3407,12 +3458,14 @@ def validate_skill(
             butler["copy"], skill_dir, butler, issues, published,
             name if isinstance(name, str) else None,
         )
+    check_trade_purpose_text("SKILL.md", text, issues)
     named = set(SKILL_NAMED_PATH_RE.findall(text))
     for rel in published[1:]:
         if not rel.endswith(".md"):
             continue
         ref_text = (skill_dir / rel).read_text(encoding="utf-8", errors="replace")
         lint_skill_text(rel, ref_text, issues)
+        check_trade_purpose_text(rel, ref_text, issues)
         used |= check_reference_commands(rel, ref_text, issues)
         named |= set(SKILL_NAMED_PATH_RE.findall(ref_text))
     for rel in published[1:]:
