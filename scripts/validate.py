@@ -1687,6 +1687,10 @@ def check_skill_venue(venue, bins, issues: Issues, money_moving=None, published=
         issues.error(field, "precheck and withdraw must differ")
 
 
+CLOSE_OUT_KEY_RE = re.compile(r"""["'`]closeOut["'`]|\bcloseOut\s*:""")
+MOVES_KEY_RE = re.compile(r"""["'`]moves["'`]|\bmoves\s*:""")
+
+
 def check_venue_close_out(butler, skill_dir: Path, published, issues: Issues) -> None:
     field = "metadata.butler.venue"
     if "portfolio" not in butler:
@@ -1694,14 +1698,14 @@ def check_venue_close_out(butler, skill_dir: Path, published, issues: Issues) ->
                            "(with steps) on its done envelope — precheck stays only for older Butler builds")
         return
     scripts = [rel for rel in published if rel.startswith("scripts/")]
-    if not any("closeOut" in (skill_dir / rel).read_text(encoding="utf-8", errors="replace") for rel in scripts):
+    if not any(CLOSE_OUT_KEY_RE.search((skill_dir / rel).read_text(encoding="utf-8", errors="replace")) for rel in scripts):
         issues.warn(field, "precheck is deprecated: the portfolio script should emit closeOut (with steps) on "
                            "its done envelope; no published script mentions closeOut")
 
 
 def check_venue_moves(skill_dir: Path, published, issues: Issues) -> None:
     scripts = [rel for rel in published if rel.startswith("scripts/")]
-    if not any("moves" in (skill_dir / rel).read_text(encoding="utf-8", errors="replace") for rel in scripts):
+    if not any(MOVES_KEY_RE.search((skill_dir / rel).read_text(encoding="utf-8", errors="replace")) for rel in scripts):
         issues.warn("metadata.butler.venue", "no published script emits moves: list every unfinished deposit and "
                     "withdrawal in closeOut.moves so money in transit is counted exactly once (landing is deprecated)")
 
@@ -2384,6 +2388,7 @@ def check_portfolio_output(envelope) -> list[str]:
         "positions": (True, lambda v: isinstance(v, list), "an array"),
         "orders": (True, _opt(lambda v: isinstance(v, list)), "an array or null"),
         "summary": (False, lambda v: isinstance(v, list), "an array"),
+        "chain": (False, _opt(_str(40)), "a non-empty string of at most 40 characters or null"),
     }, errors)
     if "notices" in envelope:
         _check_notices(envelope["notices"], errors)
@@ -2413,6 +2418,7 @@ def check_portfolio_output(envelope) -> list[str]:
                 "markPrice": (True, _opt(_nonneg), "a number from 0 to 1e15 or null"),
                 "valueUsd": (True, _opt(_usd), "a number within +-1e15 or null"),
                 "pnlUsd": (True, _opt(_usd), "a number within +-1e15 or null"),
+                "openedAt": (False, _opt(_is_iso), "an ISO-8601 timestamp with offset or null"),
                 "details": (False, lambda v: isinstance(v, list), "an array"),
                 "lines": (False, lambda v: isinstance(v, list), "an array"),
             }, errors)

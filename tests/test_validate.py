@@ -1832,6 +1832,43 @@ def test_a_venue_whose_portfolio_emits_no_close_out_warns(tmp_path, monkeypatch)
     assert warnings == []
 
 
+def test_a_script_that_only_mentions_close_out_in_prose_still_warns(tmp_path, monkeypatch):
+    monkeypatch.setattr(validate, "check_skill_portfolio", lambda *a, **k: None)
+    meta = {"butler": {"moneyMoving": True, "keywords": ["fixture"],
+                       "requires": {"bins": ["acp", "bevo-read", "bevo-notify", "python3"]}, "venue": _VENUE,
+                       "portfolio": {"script": "scripts/portfolio.py"}}}
+    d = write_skill(tmp_path, "foo", fm={"metadata": json.dumps(meta, separators=(",", ":"))})
+    (d / "scripts").mkdir()
+    (d / "scripts" / "venue.py").write_text("print(1)\n")
+    (d / "scripts" / "portfolio.py").write_text("# no closeOut yet\nx = 1\n")
+    warnings, _ = _close_out_warnings(d)
+    assert len(warnings) == 1 and "no published script mentions closeOut" in warnings[0]
+    for body in ('out = {"closeOut": {}}\n', "const out = { closeOut: {} }\n"):
+        (d / "scripts" / "portfolio.py").write_text(body)
+        warnings, _ = _close_out_warnings(d)
+        assert warnings == []
+
+
+@pytest.mark.parametrize("body,matches", [
+    ("print('moves are listed elsewhere')\n", False),
+    ("remove_moves_later = 1\n", False),
+    ('out["closeOut"]["moves"] = []\n', True),
+    ("const out = { moves: [] }\n", True),
+])
+def test_moves_key_regex_needs_the_key(body, matches):
+    assert bool(validate.MOVES_KEY_RE.search(body)) is matches
+
+
+def test_portfolio_output_accepts_opened_at_and_chain(tmp_path, capsys):
+    env = _good_portfolio_envelope()
+    env["data"]["chain"] = "hyperliquid"
+    env["data"]["positions"][0]["openedAt"] = "2026-12-01T10:00:00+08:00"
+    assert validate.check_portfolio_output(env) == []
+    env["data"]["chain"] = None
+    env["data"]["positions"][0]["openedAt"] = None
+    assert validate.check_portfolio_output(env) == []
+
+
 def _venue_errors(d):
     ok, result = validate.validate_skill(d, validate.load_reserved(), json_mode=True, standalone=True)
     return [e for e in result["errors"] if "venue" in e or "moneyMoving" in e]
@@ -2115,6 +2152,12 @@ def _mutated(path, value):
     (("data", "positions", 0, "valueUsd"), KeyError, "positions[0].valueUsd"),
     (("status",), "pending", "envelope.status"),
     (("ok",), "yes", "envelope.ok"),
+    (("data", "positions", 0, "openedAt"), "yesterday", "positions[0].openedAt"),
+    (("data", "positions", 0, "openedAt"), "2026-12-01T10:00:00", "positions[0].openedAt"),
+    (("data", "positions", 0, "openedAt"), 5, "positions[0].openedAt"),
+    (("data", "chain"), "", "data.chain"),
+    (("data", "chain"), "x" * 41, "data.chain"),
+    (("data", "chain"), 1, "data.chain"),
 ])
 def test_portfolio_output_rejects_bad_envelopes(path, value, needle):
     errors = validate.check_portfolio_output(_mutated(path, value))

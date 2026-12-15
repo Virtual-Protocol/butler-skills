@@ -267,9 +267,10 @@ Error codes a script emits: `RATE_LIMITED`, `VENUE_DOWN`, `NO_CREDENTIAL`, `CRED
 
 ```
 { wallet, asOf (ISO-8601), currency: "USD", valueUsd (>= 0), availableUsd: number|null,
-  positions: Position[] (at most 50), orders: Order[]|null (at most 50), summary?: Line[] (at most 8) }
+  positions: Position[] (at most 50), orders: Order[]|null (at most 50), summary?: Line[] (at most 8),
+  chain?: string|null }
 Position = {id, market, outcome|null, side, size, unit, entryPrice|null, markPrice|null,
-            valueUsd|null, pnlUsd|null, lines?: Line[] (at most 8),
+            valueUsd|null, pnlUsd|null, openedAt?: ISO-8601 with offset|null, lines?: Line[] (at most 8),
             details?: [{label, value}] (at most 8, deprecated)}
 Order    = {id, market, outcome|null, side: "buy"|"sell", type: "limit"|"stop"|"tp"|"sl"|"other",
             price|null, size, unit, filled|null, reservedUsd|null, placedAt (ISO-8601)|null}
@@ -358,6 +359,8 @@ Field caps, the same as the server's schema (strings are trimmed, then 1 charact
 | `side` (position) | string, at most 20 |
 | `unit` | string, at most 20 |
 | `details[].label` | string, at most 40 |
+| portfolio `chain` | string, 1 to 40, or null |
+| position `openedAt` | ISO-8601 timestamp with offset, or null |
 | `summary`, `lines` | at most 8 lines each |
 | line `key` | string matching `^[a-z][a-z0-9_]*$`, at most 40, unique per array |
 | line `label` | string, 1 to 40 |
