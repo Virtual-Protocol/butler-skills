@@ -1224,7 +1224,31 @@ def test_skill_layout_rules(tmp_path):
         (d / "docs" / f"f{i}.txt").write_text("x")
     ok, result = check_skill(d)
     assert any("symlink not allowed: docs/link.md" in e for e in result["errors"])
-    assert any(f"must be <= {validate.MAX_TREE_FILES}" in e for e in result["errors"])
+    assert not any(f"must be <= {validate.MAX_TREE_FILES}" in e for e in result["errors"])
+
+
+def test_skill_size_limits_count_only_published_files(tmp_path):
+    d = write_skill(tmp_path / "a")
+    (d / "tests").mkdir()
+    for i in range(validate.MAX_TREE_FILES + 5):
+        (d / "tests" / f"test_{i}.py").write_text("x = 1\n")
+    (d / "tests" / "fixture.json").write_bytes(b"0" * (validate.MAX_TREE_BYTES + 1))
+    ok, result = check_skill(d)
+    assert not any(e.startswith("layout:") and "must be <=" in e for e in result["errors"]), result["errors"]
+
+    d = write_skill(tmp_path / "b")
+    (d / "references").mkdir(exist_ok=True)
+    for i in range(validate.MAX_TREE_FILES):
+        (d / "references" / f"r{i}.md").write_text("Fine.\n")
+    ok, result = check_skill(d)
+    assert f"layout: {validate.MAX_TREE_FILES + 1} published files, must be <= {validate.MAX_TREE_FILES}" in result["errors"]
+
+    d = write_skill(tmp_path / "c")
+    (d / "scripts").mkdir(exist_ok=True)
+    (d / "scripts" / "big.py").write_text("#" * (validate.MAX_TREE_BYTES + 1))
+    ok, result = check_skill(d)
+    assert any(e.startswith("layout:") and f"published bytes, must be <= {validate.MAX_TREE_BYTES}" in e
+               for e in result["errors"])
 
 
 def test_references_are_published_linted_and_checked(tmp_path):
@@ -2589,30 +2613,6 @@ def test_skill_template_takes_the_skill_version(tmp_path):
     ok, result = check_skill(d)
     assert not ok
     assert any("templates/valid:" in e and "drop `version`" in e for e in result["errors"]), result["errors"]
-
-
-def test_skill_size_cap_counts_only_what_is_published(tmp_path):
-    d = write_skill(tmp_path)
-    (d / "tests").mkdir()
-    (d / "tests" / "big_fixture.json").write_bytes(b"x" * (validate.MAX_TREE_BYTES + 1))
-    ok, result = check_skill(d)
-    assert not any("bytes published" in e or "bytes in total" in e for e in result["errors"])
-
-
-def test_skill_published_files_over_the_cap_are_refused(tmp_path):
-    d = write_skill(tmp_path)
-    (d / "references").mkdir(exist_ok=True)
-    (d / "references" / "huge.md").write_bytes(b"x" * (validate.MAX_TREE_BYTES + 1))
-    ok, result = check_skill(d)
-    assert any(f"bytes published, must be <= {validate.MAX_TREE_BYTES}" in e for e in result["errors"])
-
-
-def test_skill_repo_over_the_repo_cap_is_refused(tmp_path):
-    d = write_skill(tmp_path)
-    (d / "tests").mkdir()
-    (d / "tests" / "huge.bin").write_bytes(b"\0" * (validate.MAX_SKILL_REPO_BYTES + 1))
-    ok, result = check_skill(d)
-    assert any(f"bytes in total, must be <= {validate.MAX_SKILL_REPO_BYTES}" in e for e in result["errors"])
 
 
 def _line(key="cash", kind="usd", value=100.0, **over):

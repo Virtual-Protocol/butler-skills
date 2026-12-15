@@ -67,13 +67,16 @@ validator runs on either: `scripts/validate.py --standalone <dir>` on a skill re
 checkout (name from the frontmatter), or `scripts/validate.py --all` in registry CI. It
 tells a skill from a template by itself — there is no flag.
 
-### Tree rules (the same as a template's)
+### Tree rules
+
+The symlink and nested-repository rules cover the whole tree, as a template's do. The size
+limits count only what is published: tests, the README and the CHANGELOG stay in the repo,
+so they never count.
 
 | Rule | Limit |
 | --- | --- |
-| Regular files in the tree | <= 50 (`.git` and `__pycache__` excluded) |
-| Published bytes (SKILL.md, `references/`, `scripts/`, package manifests: what reaches the Butler) | <= 1 MB |
-| Total bytes in the repo (tests, templates, assets included) | <= 8 MB |
+| Published files (`SKILL.md`, `references/**/*.md`, `scripts/**/*.{py,mjs}`, root `package.json` / `package-lock.json`) | <= 50 |
+| Published bytes | <= 1 MB |
 | Symlinks | none, anywhere |
 | Nested repositories / submodules | none — no `.gitmodules`, no `.git` below the top level |
 

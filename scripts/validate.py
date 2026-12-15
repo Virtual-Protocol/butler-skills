@@ -86,7 +86,6 @@ MAX_DESCRIPTION = 200  # composed into a 280-char field with a settings clause a
 # checkout that breaks any of these before copying a single file).
 MAX_TREE_FILES = 50
 MAX_TREE_BYTES = 1024 * 1024
-MAX_SKILL_REPO_BYTES = 8 * 1024 * 1024
 MAX_NODE_MODULES_BYTES = 150 * 1024 * 1024
 NODE_MODULES_LIMIT_ENV = "BUTLER_SKILLS_MAX_NODE_MODULES_BYTES"
 NPM_CI_TIMEOUT_S = 120
@@ -2477,13 +2476,12 @@ def skill_published_files(skill_dir: Path) -> list[str]:
 
 
 def check_skill_layout(skill_dir: Path, issues: Issues) -> None:
-    """SKILL.md, README.md and CHANGELOG.md at the root; the same tree rules as a
-    template (no symlinks, no nested repos, 50 files / 1 MB)."""
+    """SKILL.md, README.md and CHANGELOG.md at the root; no symlinks or nested repos
+    anywhere in the tree; 50 files / 1 MB of what is published. Only the published
+    files reach a butler, so a skill's tests, README and CHANGELOG are not counted."""
     for name in SKILL_REQUIRED_FILES:
         if not (skill_dir / name).is_file():
             issues.error("layout", f"missing required file: {name}")
-    count = 0
-    total = 0
     for p, rel in iter_tree(skill_dir):
         if "node_modules" in rel.split("/"):
             continue  # what a local `npm ci` installed; gitignored, never published
@@ -2497,8 +2495,6 @@ def check_skill_layout(skill_dir: Path, issues: Issues) -> None:
             issues.error("layout", f"nested git repository not allowed: {rel}")
             continue
         if p.is_file():
-            count += 1
-            total += p.stat().st_size
             for sub, exts, shape, kind in (("references", (".md",), SKILL_REFERENCE_RE, "reference"),
                                            ("scripts", SKILL_SCRIPT_EXTS, SKILL_SCRIPT_RE, "script")):
                 if not rel.startswith(sub + "/"):
@@ -2512,13 +2508,13 @@ def check_skill_layout(skill_dir: Path, issues: Issues) -> None:
                         f"{rel}: a published {kind} path is letters, digits, '.', '_' and '-' "
                         "segments that do not start with '.'",
                     )
+    published = [skill_dir / rel for rel in skill_published_files(skill_dir) if (skill_dir / rel).is_file()]
+    count = len(published)
+    total = sum(p.stat().st_size for p in published)
     if count > MAX_TREE_FILES:
-        issues.error("layout", f"{count} files, must be <= {MAX_TREE_FILES}")
-    published = sum((skill_dir / rel).stat().st_size for rel in skill_published_files(skill_dir))
-    if published > MAX_TREE_BYTES:
-        issues.error("layout", f"{published} bytes published, must be <= {MAX_TREE_BYTES}")
-    if total > MAX_SKILL_REPO_BYTES:
-        issues.error("layout", f"{total} bytes in total, must be <= {MAX_SKILL_REPO_BYTES}")
+        issues.error("layout", f"{count} published files, must be <= {MAX_TREE_FILES}")
+    if total > MAX_TREE_BYTES:
+        issues.error("layout", f"{total} published bytes, must be <= {MAX_TREE_BYTES}")
     check_node_manifests(skill_dir, issues)
     if (skill_dir / "duty.py").exists():
         issues.error(
