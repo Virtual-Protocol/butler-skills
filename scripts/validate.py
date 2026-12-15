@@ -1833,11 +1833,6 @@ def check_copy_venue(venue, skill_dir: Path, issues: Issues, published=(), skill
         return
     if not isinstance(venue, dict):
         return
-    if isinstance(skill_name, str) and len(skill_name) > VENUE_ID_MAX:
-        # The venue id must equal the name, and the Butler runtime takes venue ids of at most 32.
-        issues.error("name", f"at most {VENUE_ID_MAX} characters in a copyable skill: its venue.id must equal it")
-    elif isinstance(skill_name, str) and "id" in venue and venue["id"] != skill_name:
-        issues.error(f"{field}.id", f"must equal the skill's name, {skill_name!r}, in a copyable skill")
     withdraw = venue.get("withdraw")
     if not isinstance(withdraw, list):
         return
@@ -2049,6 +2044,42 @@ def portfolio_site_errors(sites: dict[str, str | None]) -> dict[str, list[str]]:
                     f"metadata.butler.portfolio.site: host {host!r} is also declared by {others} — a portfolio site is unique across the registry"
                 )
     return out
+
+
+def venue_id_errors(venues: dict[str, str | None]) -> dict[str, list[str]]:
+    """Registry mode: `venues` maps skill name to its declared venue.id. The platform finds a
+    skill's venue reports, close-out and Platforms row by that id through the index, so one id
+    names one skill, and no skill's id is another skill's name."""
+    by_id: dict[str, list[str]] = {}
+    for name, vid in venues.items():
+        if vid:
+            by_id.setdefault(vid, []).append(name)
+    out: dict[str, list[str]] = {}
+    for vid, names in by_id.items():
+        if len(names) > 1:
+            for name in names:
+                others = ", ".join(sorted(n for n in names if n != name))
+                out.setdefault(name, []).append(
+                    f"metadata.butler.venue.id: {vid!r} is also declared by {others} — a venue id is unique across the registry"
+                )
+        if vid in venues and vid not in names:
+            for name in names:
+                out.setdefault(name, []).append(
+                    f"metadata.butler.venue.id: {vid!r} is the name of another listed skill — pick an id no other skill is named"
+                )
+    return out
+
+
+def read_venue_id(skill_dir: Path) -> str | None:
+    skill_md = skill_dir / "SKILL.md"
+    if not skill_md.is_file():
+        return None
+    fm = parse_skill_md(skill_md.read_text(encoding="utf-8", errors="replace"), Issues())
+    metadata = fm.get("metadata") if fm else None
+    butler = metadata.get("butler") if isinstance(metadata, dict) else None
+    venue = butler.get("venue") if isinstance(butler, dict) else None
+    vid = venue.get("id") if isinstance(venue, dict) else None
+    return vid if isinstance(vid, str) else None
 
 
 def read_portfolio_site(skill_dir: Path) -> str | None:
@@ -3874,6 +3905,8 @@ def main() -> int:
             targets.extend((d, "skill") for d in skill_dirs)
             dependency_errors = check_listed_skill_dependencies(skill_dirs)
             for name, msgs in portfolio_site_errors({d.name: read_portfolio_site(d) for d in skill_dirs}).items():
+                dependency_errors.setdefault(name, []).extend(msgs)
+            for name, msgs in venue_id_errors({d.name: read_venue_id(d) for d in skill_dirs}).items():
                 dependency_errors.setdefault(name, []).extend(msgs)
         for s in args.paths:
             targets.append((Path(s).resolve(), None))
