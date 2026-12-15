@@ -1,6 +1,6 @@
 {
   "schemaVersion": 3,
-  "generatedAt": "2026-12-14T10:58:43Z",
+  "generatedAt": "2026-12-15T11:33:58Z",
   "templates": [
     {
       "name": "copytrade",
@@ -293,7 +293,7 @@
     },
     {
       "name": "ondo-coin-hedge",
-      "version": "0.1.0",
+      "version": "0.5.0",
       "description": "Earn the funding Ondo Perps pays shorts, and its rewards, without a price bet: short BTC or ETH on Ondo and hold the same amount of the coin itself in the duty's own wallet.",
       "keywords": [
         "basis",
@@ -326,31 +326,31 @@
       ],
       "source": {
         "repo": "Virtual-Protocol/butler-skill-ondoperps-xyz",
-        "ref": "v0.1.0",
-        "commit": "6acfd82e4ba34e2284d3bf5428ddc89d595d8d03",
+        "ref": "v0.5.0-copy-test.1",
+        "commit": "d72f67b27cce395dac61631c1f6af73835f5d18f",
         "path": "templates/ondo-coin-hedge"
       },
       "files": [
         {
           "path": "recipe.json",
-          "sha256": "2c444355a801d477991a4d4db5487029368b2f81dafa41b6608f9fac54dd2ead",
-          "bytes": 6884
+          "sha256": "2ab4284814816db35b6f79cc5a4c222915e332776a2859586825f042d65b8339",
+          "bytes": 3454
         },
         {
           "path": "duty.py",
-          "sha256": "390fd1966647f9afcad9962b7bc8660c2ba9bc6c87e5537a5403ed46484ceb66",
-          "bytes": 22751
+          "sha256": "8ccbdffbb8ac69c9d2e64efff9dde8038c4dc94272a0fe0f21c264c25c453166",
+          "bytes": 37107
         },
         {
           "path": "README.md",
-          "sha256": "039c0fcfc50a5890f2132e5a90b1d9806945a8822b5e2b178ebb7791416bc1dd",
-          "bytes": 4002
+          "sha256": "f4115701f91ee053f329806c6f9b4636e0b94d22383584b257e64825d84f8941",
+          "bytes": 4125
         }
       ]
     },
     {
       "name": "ondo-delta-neutral",
-      "version": "0.1.0",
+      "version": "0.5.0",
       "description": "Farm Ondo Perps rewards without a price bet: hold BTC or ETH on Ondo and the same size the other way on Hyperliquid, from the duty's own wallet.",
       "keywords": [
         "delta neutral",
@@ -380,31 +380,31 @@
       ],
       "source": {
         "repo": "Virtual-Protocol/butler-skill-ondoperps-xyz",
-        "ref": "v0.1.0",
-        "commit": "6acfd82e4ba34e2284d3bf5428ddc89d595d8d03",
+        "ref": "v0.5.0-copy-test.1",
+        "commit": "d72f67b27cce395dac61631c1f6af73835f5d18f",
         "path": "templates/ondo-delta-neutral"
       },
       "files": [
         {
           "path": "recipe.json",
-          "sha256": "80977dab3945ba19c97ce3e4e2ef387708e664251421d735d1c5000c990a1c7d",
-          "bytes": 5339
+          "sha256": "94fffd009530cd6edbe78375514bd9002108105d3250898c64b7a8a346e5ef07",
+          "bytes": 3220
         },
         {
           "path": "duty.py",
-          "sha256": "22184dacceaa0981108e71ca064031ab3cae825a9b68a0f6e9bfaf9c9e6e235d",
-          "bytes": 15792
+          "sha256": "aec1838b317021a8d2d52c5d8c8ee707a3edcffc76860cb3a64bbe4d5365bf49",
+          "bytes": 27439
         },
         {
           "path": "README.md",
-          "sha256": "9857c2a02cd55fd2c9bb7f8560b6ea574e52fddf2e4ee4785a97fecc6ac0fadd",
-          "bytes": 3118
+          "sha256": "9ea83e3dc590483c620a3035d2d4b392aa68a3516aa192cd54ec22309aeaf553",
+          "bytes": 3241
         }
       ]
     },
     {
       "name": "ondo-trade",
-      "version": "0.1.0",
+      "version": "0.5.0",
       "description": "Trade one Ondo Perps market: open now or once the price passes a level, let Ondo close it at a target or stop (or after a set time), and repeat up to a set number of trades.",
       "keywords": [
         "buy below",
@@ -436,25 +436,25 @@
       ],
       "source": {
         "repo": "Virtual-Protocol/butler-skill-ondoperps-xyz",
-        "ref": "v0.1.0",
-        "commit": "6acfd82e4ba34e2284d3bf5428ddc89d595d8d03",
+        "ref": "v0.5.0-copy-test.1",
+        "commit": "d72f67b27cce395dac61631c1f6af73835f5d18f",
         "path": "templates/ondo-trade"
       },
       "files": [
         {
           "path": "recipe.json",
-          "sha256": "7dbfa4e8eb2296707941804e6dfc502beaf183163a31951e7d5ed5938e09c5ed",
-          "bytes": 5517
+          "sha256": "cdc81dbcedc162fd24701f5ee376d23e75aeb2b382eb2e44848aae6df3adec11",
+          "bytes": 4754
         },
         {
           "path": "duty.py",
-          "sha256": "b7ca32ddd524a95a4a18e7facbfccf69a3269691b6d7cda3d9ddadcf0614699c",
-          "bytes": 14566
+          "sha256": "5f56726425fffd2e7ed155968c8e4ccb6b6e3c47aad2aec4e43db8fca996cc9a",
+          "bytes": 22989
         },
         {
           "path": "README.md",
-          "sha256": "131fb44cdef78f6270a81e683a54c75297dc364b0ba6542f0010b2bd028b00e6",
-          "bytes": 4230
+          "sha256": "a2c472e87d957dc67af71240901bb4f5d06dea56a6a21a4155493e3c914d2ab5",
+          "bytes": 4353
         }
       ]
     },
@@ -1011,7 +1011,7 @@
     },
     {
       "ref": "ondo-trade@1",
-      "supersededBy": "ondo-trade@0.1.0"
+      "supersededBy": "ondo-trade@0.5.0"
     },
     {
       "ref": "options-account@1",
@@ -1522,7 +1522,7 @@
     },
     {
       "name": "ondoperps-xyz",
-      "version": "0.1.0",
+      "version": "0.5.0",
       "description": "Leveraged perps on Ondo Perps, only when the owner names Ondo (or a pre-IPO perp only Ondo has, e.g. OpenAI, Anthropic) - browse, trade, fund, withdraw. No venue named is acp trade, not this.",
       "descriptionI18n": {
         "ko": "Ondo Perps\uc5d0\uc11c \ub808\ubc84\ub9ac\uc9c0 \ubb34\uae30\ud55c \uc120\ubb3c\uc744 \uac70\ub798\ud574\uc694, Ondo\ub97c \uc9c1\uc811 \ub9d0\ud558\uac70\ub098 Ondo\uc5d0\ub9cc \uc788\ub294 \uc0c1\uc7a5 \uc804 \uc120\ubb3c(\uc608: OpenAI, Anthropic)\uc744 \uc6d0\ud560 \ub54c\ub9cc \uc368\uc694 - \ub9c8\ucf13 \ub458\ub7ec\ubcf4\uae30, \uac70\ub798, \uc785\uae08, \ucd9c\uae08. \uac70\ub798\uc18c\ub97c \ub9d0\ud558\uc9c0 \uc54a\uc73c\uba74 acp trade\ub97c \uc368\uc694.",
@@ -1549,7 +1549,11 @@
         "ondo stop loss",
         "ondo take profit",
         "ondo limit order",
-        "cancel my ondo order"
+        "cancel my ondo order",
+        "ondo points",
+        "ondo rewards",
+        "ondo delta neutral",
+        "ondo duty"
       ],
       "moneyMoving": true,
       "requires": {
@@ -1573,7 +1577,7 @@
         "icon": "assets/icon.svg"
       },
       "venue": {
-        "id": "ondo-perps",
+        "id": "ondoperps-xyz",
         "precheck": [
           "python3",
           "scripts/venue.py",
@@ -1585,16 +1589,49 @@
           "withdraw"
         ]
       },
+      "copy": {
+        "schema": 1,
+        "markets": [
+          "perps"
+        ],
+        "entry": "scripts/ondo.py",
+        "setup": [
+          "python3",
+          "scripts/ondo.py",
+          "copy-setup"
+        ],
+        "copy": [
+          "python3",
+          "scripts/ondo.py",
+          "copy"
+        ],
+        "watch": [
+          "python3",
+          "scripts/ondo.py",
+          "copy-watch"
+        ],
+        "grant": [
+          "python3",
+          "scripts/ondo.py",
+          "copy-grant"
+        ],
+        "hosts": [
+          "api.ondoperps.xyz",
+          "app.ondoperps.xyz"
+        ],
+        "minDepositUsd": 10,
+        "signalExpirySec": 120
+      },
       "source": {
         "repo": "Virtual-Protocol/butler-skill-ondoperps-xyz",
-        "ref": "v0.1.0",
-        "commit": "6acfd82e4ba34e2284d3bf5428ddc89d595d8d03"
+        "ref": "v0.5.0-copy-test.1",
+        "commit": "d72f67b27cce395dac61631c1f6af73835f5d18f"
       },
       "files": [
         {
           "path": "SKILL.md",
-          "sha256": "9bf4e8f84bfa436033c8ce634e0695a3bdc7db3e4930ca3d9c7e96ccc987b54f",
-          "bytes": 13055
+          "sha256": "c290285dcf1852a9acb9e10d02d7aadc5811f3ee464cae092c04a2e4f459a5a9",
+          "bytes": 12766
         },
         {
           "path": "references/account-key.md",
@@ -1603,28 +1640,33 @@
         },
         {
           "path": "references/account.md",
-          "sha256": "5b58834a2248a48c2cdc2f14b003827f661673fcf8467fa7ad7a449ef5145eef",
-          "bytes": 12076
+          "sha256": "c9bb6e9203668432ed6ca52efdf3cebf88b60d30eb6707a77a9b4e81e684f26d",
+          "bytes": 13490
         },
         {
           "path": "references/cards.md",
-          "sha256": "e34b3669bea403d8aee2b085db420144b2319d0ff1ad041d90c8561126e00526",
-          "bytes": 5440
+          "sha256": "71f3250487aa625af2a8b9f14b815148a1352938c7cd1bff60147afab6ee8798",
+          "bytes": 6552
+        },
+        {
+          "path": "references/copy.md",
+          "sha256": "4839c1994cf8db778982820d883821551212b8552f178f011856ebb004940ac7",
+          "bytes": 4765
         },
         {
           "path": "references/duty.md",
-          "sha256": "8f337f629ffaaa8f076addcf5c01f3d7b274c61552f87a7fad8bf01b61c413aa",
-          "bytes": 13426
+          "sha256": "ea4d853887179973c5b2f268c0138b4429f9f66f46827ba3c8b127a4046ea374",
+          "bytes": 13984
         },
         {
           "path": "references/helper.md",
-          "sha256": "7343b1876e314eafedfa1b31886e432f32fc6b864209e12d5efe63a9ba157213",
-          "bytes": 13115
+          "sha256": "c7d510c154f3833e7acdd097e16389249f5a2e9670e69fb8f6bafdc37ff46dd0",
+          "bytes": 13403
         },
         {
           "path": "references/trading.md",
-          "sha256": "62f7cd34560b4e69980d965a25053b1aa5644f264b9771b8433878c7d6cde245",
-          "bytes": 8907
+          "sha256": "c3a17d0f334b6ca3676e825b4e7f3de57283dc2066d88733365f66cd1fb2d45f",
+          "bytes": 9885
         },
         {
           "path": "references/venue.md",
@@ -1632,14 +1674,24 @@
           "bytes": 4794
         },
         {
+          "path": "scripts/copytrade.py",
+          "sha256": "0e2ad973f728d4e71d021dba934bab6504cdc0878f9f0caa40b440cd6e2fdbd9",
+          "bytes": 38167
+        },
+        {
+          "path": "scripts/deposit.py",
+          "sha256": "09fc614c6052fb9bf0a803e5e4694754aa68077c98d56de3b5a3a3c6a01cd423",
+          "bytes": 2261
+        },
+        {
           "path": "scripts/ondo.py",
-          "sha256": "49ab0af9b2d26bd16c376c61caf03757f21a2b09d99564bbc8ad1a39e4c61175",
-          "bytes": 170900
+          "sha256": "eab5f6dbf27bdb1c4cfbdcda27943da034ef94d8e4ff627871f45d180541de94",
+          "bytes": 187253
         },
         {
           "path": "scripts/portfolio.py",
-          "sha256": "0e436657f149fbc0fc6635762ee4cfb3e5356e5e6d21b45a259596c32efb30bb",
-          "bytes": 8368
+          "sha256": "43f3e559e30af7e28dd1a7d29fb485ccb736f1bae4c380aa3ef6fcadaff2bfc8",
+          "bytes": 10328
         },
         {
           "path": "scripts/session.mjs",
@@ -1648,8 +1700,8 @@
         },
         {
           "path": "scripts/venue.py",
-          "sha256": "3bec7afaba13648a158b5d9f18a3b4745b1a3fd48c0542bac7b5c9a3efe7c8a5",
-          "bytes": 10031
+          "sha256": "451923e18dad9742646807aed38f40e600e28225e2abe80bd1f066b51fca4dc9",
+          "bytes": 31238
         }
       ]
     },
