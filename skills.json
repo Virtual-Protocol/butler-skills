@@ -42,9 +42,19 @@
       "ref": "v2.3.0"
     },
     {
+      "name": "paradex-trade",
+      "repo": "https://github.com/Virtual-Protocol/butler-skill-paradex-trade",
+      "ref": "v0.1.0"
+    },
+    {
       "name": "pearl-prl",
       "repo": "https://github.com/mamamatcha/butler-skill-pearl-prl",
       "ref": "v0.1.1"
+    },
+    {
+      "name": "rysk-finance",
+      "repo": "https://github.com/Virtual-Protocol/butler-skill-rysk-finance",
+      "ref": "v0.1.0"
     },
     {
       "name": "stable-earn",

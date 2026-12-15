@@ -71,9 +71,17 @@
     "ko": "Papertrade에서 BTC와 ETH 선물을 거래해요 (papertrade.xyz) - 버틀러가 보관하는 세션 키로 계좌에 입금하고, 롱이나 숏 포지션을 열고 청산하고, 출금하고, PAPER를 스테이킹하고 파밍해요.",
     "zh": "在 Papertrade 上交易 BTC 和 ETH 合约（papertrade.xyz）：为账户充值、开多或开空、平仓、提现、质押和挖取 PAPER，全部通过管家保管的会话密钥完成。"
   },
+  "paradex-trade": {
+    "ko": "Paradex(paradex.trade)에서 옵션을 거래해요, Paradex를 직접 말할 때만 써요 - 수익을 위한 풋 매도, 콜이나 풋 매수, 만기 전 청산, 입금, 확인, 출금. 거래소를 말하지 않으면 이 스킬이 아니에요.",
+    "zh": "在 Paradex（paradex.trade）交易期权，仅在你点名 Paradex 时使用：卖出看跌期权赚取收益、买入看涨或看跌期权、提前平仓、充值、查看、提现。未指定平台时不用它。"
+  },
   "pearl-prl": {
     "ko": "Pearl 안팎으로 돈을 옮겨요 - 이더리움의 WPRL과 PearlBridge를 거쳐 USDC로 네이티브 PRL을 매수하거나, PRL을 WPRL로 다시 브릿지해 Base에서 USDC로 매도해요.",
     "zh": "把资金转入或转出 Pearl：用 USDC 经由以太坊上的 WPRL 和 PearlBridge 买入原生 PRL，或把 PRL 跨链回 WPRL，再在 Base 上卖出换回 USDC。"
+  },
+  "rysk-finance": {
+    "ko": "Rysk(HyperEVM)에서 현금 담보 풋을 매도해요, Rysk를 직접 말할 때만 써요 - 수익을 위한 풋 매도(만기 시 자산 실물로 결제), 입금, 확인, 출금. 거래소를 말하지 않으면 이 스킬이 아니에요.",
+    "zh": "在 Rysk（HyperEVM）卖出现金担保看跌期权，仅在你点名 Rysk 时使用：卖出看跌期权赚取收益（到期以资产实物结算），充值、查看、提现。未指定平台时不用它。"
   },
   "stable-earn": {
     "ko": "놀고 있는 스테이블코인으로 이자를 받아요 - Base의 Aave에 USDC로 빌려주고, 얼마 버는지 확인하고, 일부는 남겨두고 빌려주거나, 언제든 일부 또는 전부를 빼요.",
