@@ -54,7 +54,7 @@
     {
       "name": "variational",
       "repo": "https://github.com/Virtual-Protocol/butler-skill-variational",
-      "ref": "v2.1.1"
+      "ref": "v2.3.6"
     }
   ]
 }
