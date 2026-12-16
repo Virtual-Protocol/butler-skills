@@ -1,0 +1,244 @@
+# The helper: markets and quotes
+
+`scripts/paradex.py`'s read-only commands, run in place. `markets`, `chain`, `screen`,
+`minimum` and `quote` are `scripts/quote.py`; `ticker` and `settlement` are
+`scripts/market.py`. Stdlib only, no key, read-only: they read Paradex's public API and
+nothing else. Selling, buying, closing, funding and withdrawing are `SKILL.md` steps 4 to 7.
+
+## Markets
+
+"What does Paradex list", "which assets have options on Paradex": run this alone, nothing
+else, no other reference. It is keyless and finishes in a few seconds.
+
+```sh
+python3 "${BEVO_SKILLS_DIR:-$HOME/skills}/paradex-trade/scripts/paradex.py" markets
+```
+
+One row per underlying: its `underlying` ticker, `name`, `kind` (`crypto`, `stock`, `etf`,
+`index` or `commodity`) and `expiries` (ISO, UTC), order-book markets only. Group by
+`kind` and say each `name` as given; a `null` name is a ticker the helper does not know
+yet: say it by ticker alone, never a guess. An asset not listed has no options on Paradex.
+Strikes and prices come once they pick one (`chain --underlying`, then a quote).
+
+## The lines
+
+Each quote's line is in the one reference its trade already needs, so a trade reads that
+reference and not this one:
+
+| Quote | Where its line is |
+| --- | --- |
+| Sell a put (and `minimum`, `screen`) | `references/selling.md` § The quote |
+| Buy back a sold put | `references/selling.md` § Buying back early |
+| Buy a call or a put | `references/buying.md` § The quote |
+| Sell back a bought option | `references/buying.md` § Closing early |
+
+The listings are here:
+
+```sh
+python3 "${BEVO_SKILLS_DIR:-$HOME/skills}/paradex-trade/scripts/paradex.py" chain --underlying ETH --tenor monthly --type C
+python3 "${BEVO_SKILLS_DIR:-$HOME/skills}/paradex-trade/scripts/paradex.py" chain --underlying ETH --expiry 2026-11-27 --type P
+```
+
+`markets`, `chain` and `screen` print one row per line, every field kept. A `screen` row is
+that asset's whole sell quote; it says which assets can carry a note today (`tradeable`),
+and is never laid out as a menu of APRs (`references/selling.md` § Does it fit?).
+
+**Virtuals takes no platform fee on Paradex**: `platform_fee_usd` is always 0. `fee_usd` is
+Paradex's retail taker fee alone (a rate on the underlying's value, capped at 12.5% of the
+premium; 0 on options today); how to say it is in `buying.md` and `selling.md`.
+
+Every open's quote and `minimum` carry `others_line`: one line naming the other venues
+that offer the trade, such as "Derive and Rysk sell puts too; want me to quote them?".
+End the first reply that offers an open with it, as written, once, and say nothing more
+about them. A close, buy-back or withdrawal has none.
+
+It prints one JSON object on stdout with `ok` (`markets`, `screen` and `chain` put their rows
+under `rows`). Exit `0`: the read succeeded, `ok: true`. Exit `1`: it did not, `{ok: false,
+error: {code, message}}`, with a one-line `error: …` on stderr too - Paradex is unreachable,
+does not list that asset, or the option named is not active. Exit `2`: the command line was
+wrong or the option is not Paradex's, `{ok: false, error}` too.
+
+`chain --underlying <ticker>` gives **one** expiry's strikes, each row naming its
+`expiry`: the tenor's (monthly by default), so a date it does not show is not missing from
+Paradex; `markets` has every expiry. When the owner names a day ("this Friday", "30
+October"), pass it as `--expiry 2026-10-30` to `chain` and to `quote`; a day Paradex does
+not list is refused with the days it does.
+
+`quote` is the sell side unless `--side buy`, `--side close` or `--side buyback` says
+otherwise. Every
+quote carries `tradeable`, and three lists, each in plain English and said as written,
+never softened - they are already written for an owner:
+
+- `reasons`: a limit the venue itself enforces (under its minimum, nobody bidding or
+  asking). Nothing can be filed, and nothing waives it.
+- `safeguards` (sell and buy): a price poor enough that Butler holds the trade back,
+  with `waivable: true`. See **Safeguards** below.
+- `warnings`: a poor price that never stops a trade. Say each, then let the owner choose.
+
+A quote may also carry `rfq_offer`: the order book is wide, or holds less than the size,
+so the market makers may do better. It is a line for the owner, like the lists: end the
+reply that offers the trade with it, as written, once per trade. A quote without it gets
+no word about RFQ. File `--order rfq` only when they pick it (`references/rfq.md`).
+
+## Safeguards
+
+Each safeguard is `id` (`spread` or `fees`), `text` with the figure
+and the line it crossed, and `waived`.
+
+1. Offer the trade as step 3 says, with the bad case and the ownership question, and
+   say each `text` as written as Butler's safeguard, asking in that same question
+   whether they still want to go ahead. A quote that carries `rfq_offer` still ends
+   with it, after that question. File nothing yet.
+2. Their yes to that waives it. Quote again with `--waive <ids>`, comma-separated; it
+   comes back `tradeable: true` with `waive`; file step 5 from that quote (the trade
+   takes no `--waive`: the owner's bound on the card is what it holds to). A no
+   files nothing.
+3. A waiver holds for that one quote. A new strike, expiry or size asks again.
+4. The re-quote before filing (step 5) can cross the `fees` line when the offer only
+   warned: the premium moved and the fee did not. Same strike, expiry and
+   size, and the offer they said yes to gave its fees warning: that yes covers it.
+   Quote again with `--waive fees`, file from it, and say the new share as you hand them the
+   card ("fees are now 32% of the premium"). Never ask a second time. A `spread`
+   safeguard, or any other change, asks again.
+
+## The minimum, before an amount
+
+`minimum --underlying <ASSET>` answers "what does the smallest put need" when the owner
+has named no amount: the put the strike rule picks (or `--strike`), at the tenor's
+expiry (or `--expiry`). It prices nothing. Fields: `instrument`, `strike`, `min_size`
+(Paradex's least, on `size_step`), `min_collateral_usd` (`min_size` x `strike`),
+`expiry`, `settlement` (`cash`), and `lowest_strike`, the same three for the day's
+lowest strike, or `null` when the put is that one. Puts only.
+
+## The sell quote, field by field
+
+| Field | Means |
+| --- | --- |
+| `instrument` | Paradex's name, e.g. `ETH-USD-30OCT26-2300-P`; passed to `--instrument` as is |
+| `strike`, `expiry`, `days_to_expiry` | the price and the instant the note turns on, as Paradex states it |
+| `size` | contracts, which are units of the asset; passed to `--size` as is |
+| `collateral.amount` | the USDC the put locks; passed to `--max-collateral` |
+| `collateral.usd` | the same in dollars |
+| `premium_usd` | the bid times the size, before fees |
+| `fee_usd` | the whole fee: Paradex's taker fee plus the Virtuals platform fee |
+| `venue_fee_usd`, `platform_fee_usd` | `fee_usd` in its two parts: Paradex's, and the Virtuals platform fee (`0`: none). Every quote carries them |
+| `net_premium_usd` | what the owner receives: `premium_usd` less `fee_usd` |
+| `min_premium_usd` | 95% of `net_premium_usd`, rounded down to the cent; passed to `--min-premium` |
+| `apr_pct` | the net premium over the collateral, annualised - "if you kept doing this" |
+| `breakeven` | strike less the bid for a put, plus it for a call |
+| `bad_case` | put only: `line`, the bad case to say first, as written (`price`: the asset `fall_pct` (25) below spot; `loss_usd`: what the note is down there, premium counted, negative when nothing is lost: never said) |
+| `edge_vs_fair_vol_pts` | how far the bid sits under Paradex's own mark; negative for a seller |
+| `bid_depth` | contracts on the best bid; a note bigger than this warns it may fill part-way |
+| `valid_until` | 60 seconds after the read; quote again past it |
+| `waive` | present only when a safeguard was waived; passed to `--waive` |
+| `rfq_offer` | present only when the book is wide or holds less than the size: the last line of the offer, as written |
+
+The spread is the share of the option's value the bid gives up (`1 - bid / mark`):
+over 10% warns, over 20% is the `spread` safeguard, and neither applies when it costs
+under $1 in all. Fees over 15% of the premium warn, over 30% are the `fees` safeguard.
+A premium under $1, or a best bid smaller than the note, only warns. Size is always what
+the collateral **fully** covers, rounded down to Paradex's step.
+
+## The buy quote, field by field
+
+`--product call` or `put`. `--budget` is the most the owner will spend, fees
+included; `--size` asks for an exact number of contracts instead (a hedge sized to
+what they hold). `--otm-pct` defaults to 5 for a buy: the strike nearest spot moved 5%
+up for a call, down for a put. `--delta 0.30` picks by delta instead. `--strike 2100`
+takes exactly the strike the owner named (sell quotes too); an expiry that does not list
+it is refused with the strikes it does.
+
+| Field | Means |
+| --- | --- |
+| `instrument`, `strike`, `expiry`, `days_to_expiry` | as for a sell; `instrument` is passed to `--instrument` |
+| `size` | contracts; passed to `--size`. From a budget: the most the budget buys at the ask plus fee **with 5% room**, floored to Paradex's step |
+| `ask_price`, `ask_depth` | the best offer per contract, and how many contracts sit on it |
+| `premium_usd` | the ask times the size |
+| `fee_usd` | Paradex's taker fee plus the Virtuals platform fee, split as on a sell |
+| `total_cost_usd` | `premium_usd` plus `fee_usd`: what the owner pays at today's ask |
+| `max_cost_usd` | the ceiling: about 5% over `total_cost_usd`, rounded up to the cent, never over the budget; passed to `--max-cost` unless the owner sets their own. It is what the owner agrees they can lose |
+| `cost_line` | the price as the owner hears it: today's total with its premium and fee, then the ceiling and its room. Said as written |
+| `breakeven` | at expiry: strike plus total cost per contract for a call, minus it for a put |
+| `overpay_vs_fair_vol_pts` | how far the ask sits over Paradex's own mark; positive for a buyer |
+| `fair_value_usd` | Paradex's mark times the size |
+| `fee_drag_pct` | the fee as a share of the premium |
+| `budget_usd` | the budget asked for (absent with `--size`) |
+| `valid_until` | 60 seconds after the read |
+
+A buy is refused only with no live ask, or a budget (or size) under Paradex's minimum,
+with what the minimum costs. The spread and fees are measured as for a sale, the ask
+over mark ("you would be paying N% over fair value"): a warning past the lower figure,
+a safeguard past the higher. An ask thinner than the size only warns. A waived buy
+passes `waive` to `--waive` the same way.
+
+## The close quote, field by field
+
+Prices selling back `--size` contracts of `--instrument`, an option the owner holds
+(a positive `size` in `account`), on the bid now.
+
+| Field | Means |
+| --- | --- |
+| `bid_price`, `bid_depth` | the best bid per contract, and its size |
+| `proceeds_usd` | the bid times the size, before fees |
+| `fee_usd` | Paradex's fee for the sale plus the Virtuals platform fee, split as on a sell |
+| `net_proceeds_usd` | what the owner receives: `proceeds_usd` less `fee_usd` |
+| `min_proceeds_usd` | 95% of `net_proceeds_usd`, rounded down; the suggested `--min-proceeds` |
+| `fair_value_usd` | Paradex's mark times the size |
+| `edge_vs_fair_vol_pts` | how far the bid sits under mark; negative is the spread |
+| `warnings` | the market is wide, or fees take a big share: say so, it does not stop a close |
+
+A close is refused (`tradeable: false`) only when there is no bid or the fee is more
+than the bid pays; a bid thinner than the size warns it may fill part-way. An owner
+cutting a loss may accept a wide market; tell them it is wide.
+
+## The buy-back quote, field by field
+
+Prices buying back `--size` contracts of `--instrument`, a note the owner **sold** (a
+negative `size` in `account`), on the ask now. `--premium-received` is
+what they got for it: `net_usd` from the open's fill, or the position's `costUsd` in
+`account`, scaled to the size being bought back.
+
+| Field | Means |
+| --- | --- |
+| `ask_price`, `ask_depth` | the best offer per contract, and its size |
+| `cost_usd` | the ask times the size, before fees |
+| `fee_usd` | Paradex's fee for the buy-back plus the Virtuals platform fee, split as on a sell |
+| `total_cost_usd` | `cost_usd` plus `fee_usd`: what ending the note costs at today's ask |
+| `max_cost_usd` | about 5% over `total_cost_usd`, rounded up to the cent; the suggested `--max-cost` |
+| `premium_received_usd` | as given (absent without `--premium-received`) |
+| `result_usd` | `premium_received_usd` less `total_cost_usd`: what the note made, or lost if negative, once bought back |
+| `frees` | the USDC collateral it releases |
+| `fair_value_usd` | Paradex's mark times the size |
+| `overpay_vs_fair_vol_pts` | how far the ask sits over mark; positive is the spread |
+| `warnings` | the market is wide, or the buy-back costs more than the note brought in |
+
+A buy-back is refused only when there is no ask; an ask thinner than the size warns it
+may fill part-way. An owner getting out of a falling put may accept a wide market; tell
+them it is wide.
+
+
+## The scripts
+
+`scripts/paradex.py` is the only one run by hand; it hands each command to the module that
+does it. A link install fetches the scripts named here.
+
+- `scripts/quote.py`: `markets`, `chain`, `screen`, `minimum`, `quote` (above).
+- `scripts/market.py`: `ticker` and `settlement`, one option's live prices and what it
+  settled at, keyless; what the duties read for the heads-up and the outcome.
+- `scripts/account.py`: `account` (step 1; fields in `account.md`). `--wallet <address>`
+  reads a duty's own wallet; `--full` prints it indented, with its lines.
+- `scripts/paradex.py`: `setup`, `deposit`, `open`, `buy`, `close`, `cancel`, `orders`,
+  `withdraw` (steps 4 to 7). Each trade is two runs of one command: the first files an
+  approval card of exactly what it will do (SKILL.md step 8), the second, once the owner
+  approved it, trades with the trading key. A background run does the second the moment
+  they approve. Exit 0: done or waiting; 1: a read failed; 2: refused, nothing done; 3: it
+  may have traded, never re-run.
+- `scripts/rail.py`: what every command shares: Butler's commands, Paradex's API, the
+  approval card, and the trading key's setup. `scripts/stark.py`: Starknet's signatures and
+  hashes. `scripts/funding.py`: deposits and withdrawals through Layerswap. `scripts/rfq.py`:
+  an RFQ over Paradex's websocket.
+- `scripts/session.mjs`: the trading key in Butler's vault (`paradex.<wallet>`), run by
+  `rail.py` only; it prints nothing.
+- `scripts/portfolio.py`: the Platforms row, run by Butler's sync, never in chat.
+- `scripts/venue.py`: `precheck` and `withdraw` for a duty wallet's teardown, run by
+  Butler, never in chat.

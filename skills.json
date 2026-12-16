@@ -38,8 +38,16 @@
       "path": "skills/papertrade-xyz"
     },
     {
+      "name": "paradex-trade",
+      "path": "skills/paradex-trade"
+    },
+    {
       "name": "pearl-prl",
       "path": "skills/pearl-prl"
+    },
+    {
+      "name": "rysk-finance",
+      "path": "skills/rysk-finance"
     },
     {
       "name": "stable-earn",

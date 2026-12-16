@@ -382,6 +382,19 @@ model most containers do not have, and are refused there: do not use them in a t
    an old template version: they silently replace it. Removing a template is
    `scripts/remove_skill.py`.
 
+## What a duty needs to start
+
+A template that spends may say how much it needs, in `recipe.json`'s optional `startAmount`:
+
+```json
+"startAmount": [{ "setting": "DEPOSIT_USD" }, { "setting": "MARGIN_USD", "times": 2.2 }]
+```
+
+The first rule whose setting is filled gives the figure: that setting times `times` (1 by
+default). The owner's Start card proposes it, and a smaller figure is refused before the duty
+is filed. Declare it whenever the program needs more than one trade's size, such as a margin on
+each of two venues plus fees. Without it the Butler guesses from one trade's size.
+
 ## Superseding an older version
 
 `recipe.json`'s optional `supersedes` array names older refs this version replaces, e.g.
