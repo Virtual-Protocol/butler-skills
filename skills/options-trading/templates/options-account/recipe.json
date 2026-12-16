@@ -1,7 +1,7 @@
 {
   "id": "options-account",
-  "version": 7,
-  "description": "Keep every options venue's account on the wallet's Platforms tab, and say when a resting order's price has fallen behind the market.",
+  "version": 8,
+  "description": "Retired: says once that the Derive, Paradex and Rysk skills keep the options Platforms rows now, and finishes.",
   "supersedes": [
     "derive-account@1",
     "options-account@1",
@@ -9,7 +9,8 @@
     "options-account@3",
     "options-account@4",
     "options-account@5",
-    "options-account@6"
+    "options-account@6",
+    "options-account@7"
   ],
   "keywords": [
     "derive",
@@ -32,16 +33,7 @@
     "properties": {}
   },
   "status": {
-    "starting": "First check {next}",
-    "ok": "${value} \u00b7 {positions} open \u00b7 next check {next}",
-    "credited": {
-      "last": "Deposit credited ${credit}",
-      "next": "next check {next}"
-    },
-    "partial": "${value} \u00b7 {skipped} not read \u00b7 retry {next}",
-    "no_account": "No deposit credited yet \u00b7 next check {next}",
-    "signer_off": "Butler's signer is off \u00b7 next check {next}",
-    "unreadable": "Couldn't read it \u00b7 retry {next}",
-    "unpriced": "No worth from the venue \u00b7 retry {next}"
+    "starting": "Retiring · last check {next}",
+    "finished": "Retired: the venue skills do this now"
   }
 }

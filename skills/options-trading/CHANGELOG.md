@@ -1,5 +1,47 @@
 # Changelog
 
+## 2.19.0
+
+The last release before the skill is de-listed. Options trading moves to one skill per
+venue, and this skill becomes the hand-off for an options ask that names no venue.
+
+- **Requires `derive-xyz`, `paradex-trade` and `rysk-finance`** (`requires.skills`). The
+  hub installs all three before this version, and its sweep installs them on every Butler
+  that has options-trading, unless the owner edited it. De-listing options-trading later
+  leaves them installed.
+- **No more `acp options`.** Every quote, card, deposit, withdrawal and duty is the venue
+  skill's now. Gone: `scripts/quote.py`, `rysk.py`, `options_list.py`, `make_duty.py`,
+  `duty_program.py`, every reference but two, and their tests. `acp` and `bevo-wallet` are
+  out of `requires.bins`; `moneyMoving` is `false`: this skill moves no money.
+- **What it does now** (SKILL.md): a venue named, now or in the owner's answer, opens that
+  venue's skill and follows it. "My options" with no venue runs each venue skill's
+  `account` read and answers per venue. Any other ask with no venue says what each venue
+  does for it (`references/venues.md`, never ranked) and asks which. Auto-roll is
+  Derive's. The general options keywords stay; the venue-named ones (`derive`, `paradex`,
+  `rysk`, "withdraw from derive", ...) and generic ones that are not about options
+  (`withdraw`, "limit order", "cancel my order", ...) are gone, so those asks find the
+  venue skills.
+- **Old duties** (`references/old-duties.md`), settled from `duty_list` once per turn:
+  - `options-account` and `options-lifecycle` only read. Deleted without asking (decided
+    2026-12-07), as the venue skills already do. Their last versions, `options-account@8`
+    and `options-lifecycle@13`, read nothing, say once that the venue skills do this now,
+    and finish. Neither spends, so the registry lists both with `forceUpdate`: every
+    unforked older duty moves onto them without its owner re-filing it, including on a
+    Butler whose owner never opens an options skill again.
+  - `options-put-delivery` and `options-order-manager` move money, so they cannot be
+    force-updated. The owner is told what each does and offered the venue skill's own:
+    `derive-put-delivery` or `paradex-put-delivery` for a delivery (the old one deleted
+    first, so two never both buy), `derive-order-manager` for an order manager (stopped
+    with `STOP` and its money brought home first). No other venue has an order manager.
+    Their templates leave this skill and stay listed, unchanged, from the registry's own
+    `templates/` until options-trading is de-listed: changing a running duty's settings
+    (an order manager's `STOP`) needs its template listed. An unanswered one stops working once Butler's old
+    options commands are removed.
+  - A duty the owner built with `make_duty.py` ran `scripts/quote.py` from this skill, so
+    it trades nothing on this version: when its rule fires it says once that it cannot
+    quote, and keeps trying. Its money stays put. The owner is offered a rebuild on the venue skill it traded on, after its money
+    comes home through that skill.
+
 ## 2.18.4
 
 - **Every Derive buy offers three ways: the order book, RFQ and the order manager.** Seen
