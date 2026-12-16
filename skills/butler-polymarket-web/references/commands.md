@@ -110,7 +110,13 @@ Polymarket, saves it. Never pass the key as an argument.
 
 `portfolio/v1`, read-only: no signer, no proxy. It reads the Deposit Wallet of that address:
 `availableUsd` is its pUSD cash, `valueUsd` is cash plus every open or won position at its mark price;
-lost positions are left out. `status: "not_used"`: the wallet never used Polymarket. Errors:
+lost positions are left out. A `done` read also carries `notices` and `awakeUntil` (the Butler's
+sync delivers them; you never quote them): one notice per market that settled in the last 14 days,
+key `settled:<conditionId hex>`, saying won (paid, or waiting to be claimed), lost, split or both
+sides, with the payout. Sources: Polymarket's `REDEEM` activity (a claim, auto-claim included; a $0
+claim is a loss) and positions still `redeemable` once their end day has passed. `awakeUntil` is a
+day after the latest end day among open bets ending within 30 days, else null.
+`status: "not_used"`: the wallet never used Polymarket. Errors:
 `RATE_LIMITED`, `VENUE_DOWN`, `UNEXPECTED`, `BAD_ARGS`. The Butler's sync also passes `--walletid`.
 
 ## venue.mjs `precheck|withdraw --walletid ID --address 0x... [--all|--cash]`

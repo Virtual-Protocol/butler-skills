@@ -1,7 +1,7 @@
 ---
 name: butler-polymarket-web
 description: "Bet on Polymarket for your owner: trending markets and odds, your own Polymarket account, bet, sell, claim, fund and withdraw. Runs scripts; orders leave from the owner's country."
-version: 1.0.2
+version: 1.0.3
 metadata: {"butler":{"moneyMoving":true,"keywords":["polymarket","prediction market","trending on polymarket","polymarket odds","bet on","polymarket bet","buy yes","buy no","my polymarket","sell my polymarket","claim polymarket","withdraw from polymarket","deposit to polymarket"],"requires":{"bins":["acp","bevo-wallet","bevo-proxy","node","npm"]},"venue":{"id":"polymarket","precheck":["node","scripts/venue.mjs","precheck"],"withdraw":["node","scripts/venue.mjs","withdraw"]},"portfolio":{"script":"scripts/portfolio.mjs","site":"https://polymarket.com","name":"Polymarket","chains":["evm"]},"templates":["polymarket-bet"]}}
 ---
 
