@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.5.1
+
+- Includes 0.4.3 (a position says when it opened, `openedAt`; the portfolio names its chain), on top of 0.5.0 copy trading.
+
 ## 0.5.0
 
 Copy trading (`metadata.butler.copy`, `references/copy.md`). The platform's flag keeps it off
@@ -19,6 +23,17 @@ until it is turned on there.
   `ok` and `holdUntil: null` too.
 - A copy duty (`BEVO_COPY_SKILLS`) never rings as a leader, and its
   setup bridge names no wallet: the platform runs it only from the wallet it picks, the copy's own.
+
+## 0.4.3
+
+- **A position says when it opened.** The full `portfolio.py` read adds each position's `openedAt`
+  (VP-4140, so the Platforms futures card can say "Opened Dec 11"). Ondo's position has no open
+  time, so it comes from `GET /v1/perps/fills?market=<m>&limit=100`: walking back from the newest
+  fill, the fill before which the position was flat or on the other side opened it. At most 5
+  positions are looked up, within 8 s; a failed read, or an opening fill older than the last 100,
+  leaves `openedAt` null and never fails the read. `positions` alone does not look it up.
+- **The portfolio names its chain.** `chain` is `ondo.DEPOSIT_NETWORK` (`ethereum`): Ondo trades
+  off-chain, and this skill only moves money in and out on Ethereum.
 
 ## 0.4.2
 

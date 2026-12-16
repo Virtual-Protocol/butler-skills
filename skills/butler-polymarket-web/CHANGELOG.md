@@ -1,5 +1,19 @@
 # Changelog
 
+## 1.0.4
+
+- **Money can leave a country whose internet providers block Polymarket.** The proxy's
+  `proxy_venue_blocked_locally` error is `VENUE_BLOCKED_LOCALLY` (`status: blocked_locally`, `data.sent:
+  false`, `data.country`, `data.moneyOut`). Bet, sell and deposit still refuse on their region check.
+  Needs bevo-server's money-out fallback exit (bevo-server #2199).
+- `status.mjs` keeps reading the account and cash and returns `blocked_locally` with `next.step`
+  `setup` or `withdraw`; it skips the trading-key check.
+- `setup.mjs` with `moneyOut: true` does only the sign-in key and the account and returns
+  `ready_money_out`: no approvals, no trading key, no trading login. With `moneyOut: false` it stops.
+- `withdraw.mjs` and `claim.mjs` are unchanged; a blocked `/submit` comes back as `VENUE_BLOCKED_LOCALLY`.
+- Built as 1.0.1 on the old `butler-skill-polymarket-web` repo (PR #16, staging L4 passed 2026-12-14);
+  moved here on top of 1.0.3.
+
 ## 1.0.3
 
 - **The owner is told when a Polymarket market they held settles.** `portfolio.mjs` now returns

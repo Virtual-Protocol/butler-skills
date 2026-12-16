@@ -187,6 +187,24 @@ test("proxy errors keep whether anything was sent", () => {
   assert.equal(p("proxy_exit_unavailable", false).data.sent, false);
 });
 
+test("proxy_venue_blocked_locally maps with country and the money-out flag", () => {
+  const p = (details) => proxySkillError({ name: "ProxyError", code: "proxy_venue_blocked_locally", sent: false, httpStatus: 502, message: "blocked", details });
+  const open = p({ country: "ES", moneyOutFallback: true });
+  assert.equal(open.code, "VENUE_BLOCKED_LOCALLY");
+  assert.equal(open.status, "blocked_locally");
+  assert.deepEqual(open.data, { proxyCode: "PROXY_VENUE_BLOCKED_LOCALLY", sent: false, country: "ES", moneyOut: true });
+  assert.match(open.hint, /blocked by internet providers in ES/);
+  assert.match(open.hint, /withdraw\.mjs or claim\.mjs/);
+  assert.match(open.hint, /Never suggest a VPN/);
+  const closed = p({ country: "ES", moneyOutFallback: false });
+  assert.equal(closed.data.moneyOut, false);
+  assert.match(closed.hint, /Nothing was sent/);
+  assert.ok(!/withdraw\.mjs/.test(closed.hint));
+  const bare = p(undefined);
+  assert.equal(bare.data.country, null);
+  assert.equal(bare.data.moneyOut, false);
+});
+
 test("region: blocked, a different exit, or no country all refuse; open passes", () => {
   assert.equal(pm.regionVerdict({ blocked: false, country: "MY", exitCountry: "MY" }), null);
   assert.equal(pm.regionVerdict({ blocked: true, country: "US", exitCountry: "US" }).code, "GEOBLOCKED");
@@ -650,6 +668,109 @@ test("setup: a server that refuses to sign the setup Batch ends it dead and the 
   const dead = JSON.parse(readFileSync(join(cache, skill, "batches", "pm-setup-1210-0900_setup_1.json"), "utf8"));
   assert.equal(dead.state, "dead");
   assert.equal(JSON.parse(readFileSync(join(cache, skill, "batches", "pm-setup-1210-0900_approvals_1.json"), "utf8")).kind, "approvals");
+});
+
+const BLOCKED_LOCAL = (moneyOutFallback = true) => ({ kind: "proxy", path: "/api/geoblock", proxyError: { code: "proxy_venue_blocked_locally", details: { country: "ES", moneyOutFallback } } });
+const withBlockedGeo = (state, moneyOutFallback = true) => {
+  state.routes = [BLOCKED_LOCAL(moneyOutFallback), ...state.routes.filter((r) => r.path !== "/api/geoblock")];
+  return state;
+};
+
+test("blocked locally: bet, sell and deposit fail closed with no order, no bridge call and no card", () => {
+  const dep = scenario({ baseWords: [10_000_000], routes: [...scenario().routes, { kind: "direct", path: "/deposit", status: 201, json: { address: { evm: "0x23566f8b2E82aDfCf01846E54899d110e97AC053" } } }] });
+  const cases = [
+    ["bet.mjs", ["--token", TOKEN, "--usd", "2", "--idempotency-key", "e2e-bl-bet"], scenario()],
+    ["sell.mjs", ["--token", TOKEN, "--all", "--idempotency-key", "e2e-bl-sell"], scenario()],
+    ["deposit.mjs", ["--amount", "3", "--idempotency-key", "e2e-bl-dep"], dep],
+  ];
+  for (const [script, args, state] of cases) {
+    for (const flag of [true, false]) {
+      const r = run(script, args, withBlockedGeo(JSON.parse(JSON.stringify(state)), flag));
+      assert.equal(r.out.ok, false, script);
+      assert.equal(r.out.error.code, "VENUE_BLOCKED_LOCALLY", `${script} ${JSON.stringify(r.out)}`);
+      assert.equal(r.out.data.sent, false);
+      assert.equal(r.out.data.moneyOut, flag);
+      assert.ok(!r.calls.some((c) => c.path === "/order" || c.path === "/book" || c.path === "/deposit" || c.path === "/withdraw" || c.kind === "send" || c.kind === "sign"), script);
+      noSecrets(r.stdout);
+    }
+  }
+});
+
+test("blocked locally: status keeps reading cash and points to setup or withdraw", () => {
+  const statusState = (extra = {}) => scenario({ rpcWord: 7_000_000, approvalsDone: true, routes: [...scenario().routes, { kind: "direct", path: "/deployed", json: { deployed: true } }], ...extra });
+  const ready = run("status.mjs", [], withBlockedGeo(statusState(), true));
+  assert.equal(ready.out.ok, true, JSON.stringify(ready.out));
+  assert.equal(ready.out.status, "blocked_locally");
+  assert.equal(ready.out.data.cashUsd, 7);
+  assert.equal(ready.out.data.next.step, "withdraw");
+  assert.equal(ready.out.data.next.moneyOut, true);
+  assert.ok(!ready.calls.some((c) => c.path.startsWith("/v1/session-signers")));
+  const noKey = statusState();
+  delete noKey.vault[`polymarket.${OWNER.toLowerCase()}`].relayer;
+  const needs = run("status.mjs", [], withBlockedGeo(noKey, true));
+  assert.equal(needs.out.status, "blocked_locally");
+  assert.equal(needs.out.data.next.step, "setup");
+  const closed = run("status.mjs", [], withBlockedGeo(statusState(), false));
+  assert.equal(closed.out.status, "blocked_locally");
+  assert.equal(closed.out.data.cashUsd, 7);
+  assert.equal(closed.out.data.next.moneyOut, false);
+  assert.equal(closed.out.data.next.step, null);
+});
+
+test("blocked locally: setup with money-out files only the relayer key and the deploy", () => {
+  const state = withBlockedGeo(setupState({ session: false }), true);
+  state.routes.find((r) => r.path === "/deployed").json = { deployed: false };
+  const r = run("setup.mjs", SETUP_ARGS, state);
+  assert.equal(r.out.ok, true, JSON.stringify(r.out));
+  assert.ok(["ready_money_out", "in_progress"].includes(r.out.status), JSON.stringify(r.out));
+  assert.ok(!r.calls.some((c) => c.kind === "send" || c.path === "/v1/session-signers/authorizations" || c.path === "/auth/api-key" || c.host === "clob.polymarket.com"));
+  noSecrets(r.stdout);
+});
+
+test("blocked locally: setup with money-out on a deployed account returns ready_money_out and signs nothing", () => {
+  const r = run("setup.mjs", SETUP_ARGS, withBlockedGeo(setupState(), true));
+  assert.equal(r.out.ok, true, JSON.stringify(r.out));
+  assert.equal(r.out.status, "ready_money_out");
+  assert.match(r.out.data.next, /withdraw\.mjs or claim\.mjs/);
+  assert.equal(signs(r), 0);
+  assert.equal(submits(r), 0);
+  assert.equal(count(r, (c) => c.path === "/v1/session-signers/authorizations"), 0);
+  assert.equal(count(r, (c) => c.path === "/auth/api-key"), 0);
+});
+
+test("blocked locally: setup without the money-out fallback rethrows", () => {
+  const r = run("setup.mjs", SETUP_ARGS, withBlockedGeo(setupState(), false));
+  assert.equal(r.out.ok, false);
+  assert.equal(r.out.error.code, "VENUE_BLOCKED_LOCALLY");
+  assert.equal(r.out.data.moneyOut, false);
+  assert.equal(signs(r), 0);
+  assert.equal(submits(r), 0);
+});
+
+test("blocked locally: withdraw and claim answer VENUE_BLOCKED_LOCALLY with sent false when /submit is blocked", () => {
+  const blockSubmit = (state) => {
+    state.routes = state.routes.map((r) => (r.path === "/submit" ? { kind: "proxy", path: "/submit", proxyError: { code: "proxy_venue_blocked_locally", details: { country: "ES", moneyOutFallback: false } } } : r));
+    return state;
+  };
+  const wd = run("withdraw.mjs", WD, blockSubmit(wdState()));
+  assert.equal(wd.out.ok, false, JSON.stringify(wd.out));
+  assert.equal(wd.out.error.code, "VENUE_BLOCKED_LOCALLY");
+  assert.equal(wd.out.data.sent, false);
+  const claimState = blockSubmit(setupState({ approvalsDone: true }));
+  claimState.autoMissing = true;
+  claimState.fastClock = true;
+  const cl = run("claim.mjs", ["--auto-claim", "on", "--idempotency-key", "e2e-bl-claim"], claimState);
+  assert.equal(cl.out.ok, false, JSON.stringify(cl.out));
+  assert.equal(cl.out.error.code, "VENUE_BLOCKED_LOCALLY");
+  assert.equal(cl.out.data.sent, false);
+});
+
+test("SKILL.md names every scripts/*.mjs the way the link installer reads it", () => {
+  const re = /(?<![\w./~$-])(?:(?:~|\$HOME)\/skills\/[a-z0-9-]+\/|skills\/[a-z0-9-]+\/)?(references\/[\w./-]+\.md|scripts\/[\w./-]+\.(?:md|py|mjs))\b/g;
+  const named = new Set([...readFileSync(join(ROOT, "SKILL.md"), "utf8").matchAll(re)].map((m) => m[1]));
+  const onDisk = readdirSync(join(ROOT, "scripts")).filter((f) => f.endsWith(".mjs")).map((f) => `scripts/${f}`);
+  assert.equal(onDisk.length, 13);
+  assert.deepEqual(onDisk.filter((f) => !named.has(f)), []);
 });
 
 test("SKILL.md stays inside the hub's limits: body at most 12,000 characters, at most 50 files", () => {
