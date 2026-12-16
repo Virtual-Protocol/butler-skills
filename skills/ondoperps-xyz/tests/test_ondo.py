@@ -1393,6 +1393,10 @@ class QuoteTest(OndoTest):
         self.assertIn("even if the price goes to zero", acct["positions"][0]["liquidationNote"])
         self.fake.balance["marginBalance"] = "400"
         self.assertIn("no liquidation price", self.ondo.account(OWNER)["positions"][0]["liquidationNote"])
+        self.fake.positions[0]["liquidationPrice"] = "0"
+        row = self.ondo.account(OWNER)["positions"][0]
+        self.assertIsNone(row["liquidationPrice"])
+        self.assertIn("liquidationNote", row)
         self.fake.positions[0]["liquidationPrice"] = "80"
         self.assertNotIn("liquidationNote", self.ondo.account(OWNER)["positions"][0])
 

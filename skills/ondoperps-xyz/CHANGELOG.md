@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.5.2
+
+- A position Ondo gives a liquidation price of 0 (a 1x long the balance covers) now reads as having none: `liquidationPrice` is `null` with its `liquidationNote`, the portfolio leaves the row out, and a trade duty's open note drops the part instead of saying "liquidation $0".
+
 ## 0.5.1
 
 - Includes 0.4.3 (a position says when it opened, `openedAt`; the portfolio names its chain), on top of 0.5.0 copy trading.

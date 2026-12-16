@@ -828,6 +828,11 @@ def _money(d):
     return f"${D(d):,.2f}"
 
 
+def _price(value):
+    v = _f(value)
+    return v if v is not None and v > 0 else None
+
+
 def _f(value):
     if value in (None, ""):
         return None
@@ -1001,7 +1006,7 @@ def _position_row(p):
             "entryPrice": _f(p["averageEntryPrice"]), "markPrice": _f(p["markPrice"]),
             "positionUsd": _usd(p["notionalValue"]), "marginUsd": _usd(p["usedMargin"]),
             "leverage": _f(p["leverage"]), "unrealizedPnlUsd": _usd(p["unrealizedPnl"]),
-            "liquidationPrice": _f(p.get("liquidationPrice")), "fundingUsd": _usd(p.get("netFundingSinceNeutral") or 0),
+            "liquidationPrice": _price(p.get("liquidationPrice")), "fundingUsd": _usd(p.get("netFundingSinceNeutral") or 0),
             "stopLoss": _f(p.get("stopLossTriggerPrice")), "takeProfit": _f(p.get("takeProfitTriggerPrice"))}
 
 
