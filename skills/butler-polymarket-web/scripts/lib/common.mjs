@@ -117,6 +117,7 @@ const PROXY_CODES = {
   PROXY_COUNTRY_STALE: "COUNTRY_UNKNOWN",
   PROXY_DAILY_CAP: "RATE_LIMITED",
   PROXY_HOST_NOT_ALLOWED: "PROXY_OFF",
+  PROXY_VENUE_BLOCKED_LOCALLY: "VENUE_BLOCKED_LOCALLY",
 };
 
 export function proxySkillError(err) {
@@ -129,6 +130,19 @@ export function proxySkillError(err) {
     RATE_LIMITED: "Too many requests. Wait a few minutes, then try once more.",
     VENUE_DOWN: "Polymarket could not be reached through the proxy. Try again in a minute.",
   };
+  if (code === "VENUE_BLOCKED_LOCALLY") {
+    const country = typeof err?.details?.country === "string" && err.details.country ? err.details.country : null;
+    const moneyOut = err?.details?.moneyOutFallback === true;
+    const where = country ?? "the owner's country";
+    const hint = moneyOut
+      ? `Polymarket is blocked by internet providers in ${where}, so you can't bet, sell or deposit there. Money already on Polymarket can still come out: run status.mjs, then setup.mjs if it says so, then withdraw.mjs or claim.mjs. Never suggest a VPN or another country.`
+      : `Polymarket is blocked by internet providers in ${where}. Nothing was sent and the money stays safe on Polymarket. Never suggest a VPN or another country.`;
+    return new SkillError(code, `${String(err?.message ?? "Polymarket is blocked locally").slice(0, 300)}`, {
+      hint,
+      status: "blocked_locally",
+      data: { proxyCode: raw, sent, country, moneyOut },
+    });
+  }
   return new SkillError(code, `${String(err?.message ?? "the proxy call failed").slice(0, 300)}`, {
     hint: hints[code] ?? null,
     data: { proxyCode: raw, sent },
