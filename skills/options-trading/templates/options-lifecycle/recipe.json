@@ -1,7 +1,21 @@
 {
   "id": "options-lifecycle",
-  "version": 12,
-  "description": "Watch every option the owner holds, on Derive, Paradex and Rysk and in every wallet, to expiry: a heads-up the day before and the outcome once it settles. One per owner; it only reports.",
+  "version": 13,
+  "description": "Retired: says once that the Derive, Paradex and Rysk skills send options expiry notices now, and finishes.",
+  "supersedes": [
+    "options-lifecycle@1",
+    "options-lifecycle@2",
+    "options-lifecycle@3",
+    "options-lifecycle@4",
+    "options-lifecycle@5",
+    "options-lifecycle@6",
+    "options-lifecycle@7",
+    "options-lifecycle@8",
+    "options-lifecycle@9",
+    "options-lifecycle@10",
+    "options-lifecycle@11",
+    "options-lifecycle@12"
+  ],
   "keywords": [
     "assigned",
     "bought option",
@@ -24,19 +38,6 @@
   ],
   "triggers": [
     "timer"
-  ],
-  "supersedes": [
-    "options-lifecycle@1",
-    "options-lifecycle@2",
-    "options-lifecycle@3",
-    "options-lifecycle@4",
-    "options-lifecycle@5",
-    "options-lifecycle@6",
-    "options-lifecycle@7",
-    "options-lifecycle@8",
-    "options-lifecycle@9",
-    "options-lifecycle@10",
-    "options-lifecycle@11"
   ],
   "params": {
     "type": "object",
@@ -63,10 +64,7 @@
     }
   },
   "status": {
-    "starting": "First check {next}",
-    "watching": "{count} open · first {when} · check {next}",
-    "settling": "{count} expired, no price yet · check {next}",
-    "none": "No options held · next check {next}",
-    "unreadable": "Couldn't read the accounts · retry {next}"
+    "starting": "Retiring · last check {next}",
+    "finished": "Retired: the venue skills do this now"
   }
 }
