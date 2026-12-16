@@ -19,6 +19,14 @@ until it is turned on there.
   `ok` and `holdUntil: null` too.
 - A copy duty (`BEVO_COPY_SKILLS`) never rings as a leader, and its
   setup bridge names no wallet: the platform runs it only from the wallet it picks, the copy's own.
+- **Ondo Points.** `ondo.py points` reads the account's points for each season on its API key
+  (`GET /v1/points/rank?season=<n>`). Ondo lists no seasons and refuses any it does not have with
+  `bad_query_param`, so each read keeps asking for the next number until Ondo refuses it; the last one Ondo
+  takes is `current`. Per season: the rank (`null` off the board), the total, season 2's
+  volume and open-interest points, the rest of Ondo's breakdown, when Ondo last refreshed the board, and the
+  name the account has on the public board. An ask about the owner's own points is now this read;
+  only "how do I earn them" still goes to `recipe_search`. No claim: Season 1 rewards are claimed on the Ondo
+  Foundation's site, which the skill only names. `account` and `points` share the sign-in check (`_readable`).
 
 ## 0.4.2
 
