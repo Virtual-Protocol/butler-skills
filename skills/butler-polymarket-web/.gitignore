@@ -1,0 +1,5 @@
+node_modules/
+dev/.vault.json
+dev/.ledger.json
+dev/*.tmp
+__pycache__/

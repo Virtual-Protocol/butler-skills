@@ -1,9 +1,6 @@
-"""test_templates_registry.py — templates.json is the registry, and it is the
-whole trust boundary that lives in this repo: one entry per duty template, a
-name and an https://github.com/<owner>/<repo> link, plus the ref the build
-resolves. There is no pinned tree here any more, so what this file can check
-is the listing — that it is well formed, sorted, free of duplicates, and that
-build_index.load_registry() reads back exactly what is written down."""
+"""test_templates_registry.py — templates.json and skills.json list the local
+folders in this monorepo. Verify shape, uniqueness, sorting, and that every
+listed path exists on disk with its required entry file."""
 from __future__ import annotations
 
 import importlib.util
@@ -14,9 +11,8 @@ from pathlib import Path
 REPO_ROOT = Path(__file__).resolve().parent.parent
 REGISTRY_PATH = REPO_ROOT / "templates.json"
 
-HTTPS_GITHUB_RE = re.compile(r"^https://github\.com/[A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+$")
 NAME_RE = re.compile(r"^[a-z0-9][a-z0-9-]{1,63}$")
-REF_RE = re.compile(r"^[A-Za-z0-9._/-]{1,100}$")
+PATH_SEGMENT_RE = re.compile(r"^[A-Za-z0-9_-][A-Za-z0-9._-]*$")
 
 
 def _load_build_index_module():
@@ -37,28 +33,20 @@ def raw_templates() -> list[dict]:
 
 
 def test_registry_exists_and_is_well_formed():
-    """The registry file must exist and carry a `templates` list.
-
-    It may legitimately be EMPTY — at the v3 cutover it is, because CI clones
-    and validates every listed repo, so a repo may only be listed once it
-    actually ships a bundle. An empty registry publishes an empty index, and a
-    container reading one answers "no such template", which is the same answer
-    it gives for a query nothing matches.
-    """
     assert REGISTRY_PATH.exists(), "templates.json is the registry — it must exist"
     assert isinstance(raw_templates(), list), "templates.json has no `templates` list"
 
 
-def test_every_entry_is_a_name_and_an_https_github_link():
+def test_every_entry_is_a_name_and_local_monorepo_path():
     for row in raw_templates():
-        assert set(row) <= {"name", "repo", "ref", "path", "forceUpdate"}, f"{row}: unexpected key"
-        name, repo, ref = row.get("name"), row.get("repo"), row.get("ref")
-        if "path" in row:
-            assert str(row["path"]).split("/")[-1] == name, f"{name}: path {row['path']!r} must end in its name"
+        assert set(row) <= {"name", "path", "forceUpdate"}, f"{row}: unexpected key"
+        name, rel = row.get("name"), row.get("path")
         assert NAME_RE.match(str(name)), f"{name!r} is not a valid template id"
-        assert HTTPS_GITHUB_RE.match(str(repo)), f"{name}: repo {repo!r} must be https://github.com/<owner>/<repo>"
-        assert not str(repo).endswith(".git"), f"{name}: record the plain repo URL, not {repo!r}"
-        assert REF_RE.match(str(ref)), f"{name}: ref {ref!r} must be a plain branch or tag name"
+        assert isinstance(rel, str) and rel, f"{name}: missing local path"
+        parts = rel.split("/")
+        assert all(PATH_SEGMENT_RE.match(p) for p in parts), f"{name}: invalid path {rel!r}"
+        assert parts[-1] == name, f"{name}: path {rel!r} must end in its name"
+        assert (REPO_ROOT / rel / "recipe.json").is_file(), f"{name}: {rel}/recipe.json missing"
 
 
 def test_names_are_unique_and_sorted():
@@ -68,14 +56,10 @@ def test_names_are_unique_and_sorted():
 
 
 def test_load_registry_agrees_with_the_file():
-    """The build reads the registry through load_registry(); it must return
-    the file, not a filtered or reordered view of it."""
     assert build_index.load_registry() == raw_templates()
 
 
 def test_skills_listing_is_well_formed():
-    """skills.json is the other half of the registry — the same shape, Mastra's name
-    rule, and no name that templates.json also lists."""
     path = REPO_ROOT / "skills.json"
     rows = json.loads(path.read_text())["skills"]
     assert isinstance(rows, list)
@@ -84,14 +68,12 @@ def test_skills_listing_is_well_formed():
     assert names == sorted(set(names))
     assert not set(names) & {row["name"] for row in raw_templates()}
     for row in rows:
-        assert set(row) <= {"name", "repo", "ref"}
+        assert set(row) <= {"name", "path"}
         assert re.fullmatch(r"[a-z0-9]+(-[a-z0-9]+)*", row["name"]) and len(row["name"]) <= 64
-        assert HTTPS_GITHUB_RE.match(row["repo"]) and REF_RE.match(row["ref"])
+        rel = row["path"]
+        assert rel == f"skills/{row['name']}", f"{row['name']}: expected skills/{row['name']}, got {rel!r}"
+        assert (REPO_ROOT / rel / "SKILL.md").is_file(), f"{row['name']}: {rel}/SKILL.md missing"
 
 
 def test_no_submodule_machinery_remains():
-    """Templates are links now: nothing is checked out here, so a leftover
-    .gitmodules or templates/ tree would be a second, stale source of truth."""
-    assert not (REPO_ROOT / ".gitmodules").exists(), ".gitmodules is gone — the registry is templates.json"
-    assert not (REPO_ROOT / "skills").exists(), "skills/ is gone — each build clones from templates.json"
-    assert not (REPO_ROOT / "templates").exists(), "templates/ is gone — each build clones from templates.json"
+    assert not (REPO_ROOT / ".gitmodules").exists(), ".gitmodules must not exist in the monorepo"

@@ -1,0 +1,84 @@
+{
+  "id": "outcome-bet",
+  "description": "Place one Outcome.xyz bet: buy one side of a market at the best ask, then finish.",
+  "keywords": [
+    "outcome",
+    "outcome.xyz",
+    "outcome-xyz",
+    "prediction market",
+    "bet",
+    "hip-4",
+    "yes",
+    "no"
+  ],
+  "triggers": [
+    "timer"
+  ],
+  "keys": [
+    "outcome-bet:<duty>:<n>"
+  ],
+  "params": {
+    "type": "object",
+    "additionalProperties": false,
+    "required": [
+      "OUTCOME_SCRIPTS",
+      "MARKET_ID",
+      "OUTCOME",
+      "BUDGET_USD"
+    ],
+    "properties": {
+      "OUTCOME_SCRIPTS": {
+        "type": "string",
+        "minLength": 1,
+        "description": "Full path of the outcome-xyz skill's scripts folder: what echo ${BEVO_SKILLS_DIR:-$HOME/skills}/outcome-xyz/scripts prints."
+      },
+      "MARKET_ID": {
+        "type": "string",
+        "minLength": 1,
+        "description": "The market id from markets.mjs, e.g. 44963."
+      },
+      "OUTCOME": {
+        "enum": [
+          "YES",
+          "NO"
+        ],
+        "description": "The side to buy."
+      },
+      "BUDGET_USD": {
+        "type": "number",
+        "minimum": 2,
+        "description": "USD to spend on the bet. It buys the most whole shares this pays for at the best ask, so it can spend a few cents less."
+      },
+      "MAX_PRICE": {
+        "type": "number",
+        "minimum": 0.00001,
+        "maximum": 0.99999,
+        "description": "Optional: never pay more than this per share; it waits while the best ask is above it."
+      }
+    }
+  },
+  "status": {
+    "starting": "Setting up · first check {next}",
+    "depositing": "USDC deposit sent · next check {next}",
+    "waiting_topup": "Waiting for a top-up to deposit",
+    "preparing": "Preparing the account · next check {next}",
+    "no_ask": "No {OUTCOME} seller now · next check {next}",
+    "above_max": "{OUTCOME} at {ask}, over max · check {next}",
+    "retrying": "Bet did not match · next try {next}",
+    "unclear": "Checking the last bet · next check {next}"
+  },
+  "notes": {
+    "main_wallet": "This duty is betting from your main wallet, not a wallet of its own",
+    "deposited": {
+      "text": "Sent ${amount} USDC to Hyperliquid · a new account's first deposit loses about $1.2 to fees",
+      "kind": "progress"
+    },
+    "filled": {
+      "text": "Bought {shares} {OUTCOME} shares at ${price} · ${cost}",
+      "push": "Outcome bet filled",
+      "kind": "progress"
+    },
+    "deposit_failed": "The deposit to Hyperliquid failed · {why} · no bet was placed",
+    "too_small": "${BUDGET_USD} buys under $2 of {OUTCOME} at ${ask} · no bet was placed"
+  }
+}

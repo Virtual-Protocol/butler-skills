@@ -1,55 +1,45 @@
 {
-  "comment": "The skill half of the registry. A skill is a SKILL.md playbook that teaches the butler a capability; butlers install one on demand. Like templates.json, each entry is a name and a GitHub link, and the skill's own repo owns its versions: adding or removing a skill is a PR here, updating one is not — every build re-resolves each ref to a commit, validates it (any error fails the whole build) and republishes. Set `ref` to a branch to follow it, or to a tag to hold a release. The `name` here must equal the frontmatter `name` in that repo's SKILL.md — scripts/validate.py --all clones each entry into a directory named after it and compares. Listing a skill is maintainer-only; SKILL_STANDARD.md is the checklist.",
+  "comment": "The skill half of the butler-skills monorepo. Each skill lives under skills/<name>/ in this repository. Adding or updating a skill is a PR here — merging to main validates every entry and publishes dist/index.json and immutable per-version files to the dist branch. The `name` here must equal the frontmatter `name` in that folder's SKILL.md.",
   "skills": [
     {
       "name": "butler-app-checkout",
-      "repo": "https://github.com/Virtual-Protocol/butler-skill-app-checkout",
-      "ref": "v2.1.9"
+      "path": "skills/butler-app-checkout"
     },
     {
       "name": "butler-grabfood",
-      "repo": "https://github.com/Virtual-Protocol/butler-skill-grabfood",
-      "ref": "v1.0.5"
+      "path": "skills/butler-grabfood"
     },
     {
       "name": "butler-polymarket-web",
-      "repo": "https://github.com/Virtual-Protocol/butler-skill-polymarket-web",
-      "ref": "v1.0.2"
+      "path": "skills/butler-polymarket-web"
     },
     {
       "name": "ondoperps-xyz",
-      "repo": "https://github.com/Virtual-Protocol/butler-skill-ondoperps-xyz",
-      "ref": "v0.4.0"
+      "path": "skills/ondoperps-xyz"
     },
     {
       "name": "options-trading",
-      "repo": "https://github.com/mamamatcha/butler-skill-yield-notes",
-      "ref": "v2.18.4"
+      "path": "skills/options-trading"
     },
     {
       "name": "outcome-xyz",
-      "repo": "https://github.com/Virtual-Protocol/butler-skill-outcome-xyz",
-      "ref": "v2.8.0"
+      "path": "skills/outcome-xyz"
     },
     {
       "name": "papertrade-xyz",
-      "repo": "https://github.com/Virtual-Protocol/butler-skill-papertrade-xyz",
-      "ref": "v2.3.0"
+      "path": "skills/papertrade-xyz"
     },
     {
       "name": "pearl-prl",
-      "repo": "https://github.com/mamamatcha/butler-skill-pearl-prl",
-      "ref": "v0.1.1"
+      "path": "skills/pearl-prl"
     },
     {
       "name": "stable-earn",
-      "repo": "https://github.com/mamamatcha/butler-skill-stable-earn",
-      "ref": "v0.4.0"
+      "path": "skills/stable-earn"
     },
     {
       "name": "variational",
-      "repo": "https://github.com/Virtual-Protocol/butler-skill-variational",
-      "ref": "v2.3.6"
+      "path": "skills/variational"
     }
   ]
 }
