@@ -1,5 +1,15 @@
 # Changelog
 
+## 1.1.0
+
+- **A slow withdraw shows as a live activity.** When `withdraw.mjs` answers `in_progress` or `on_the_way` on
+  the main wallet and the Butler has the activity helper, it starts one live card (Polymarket, then the bridge
+  to Base) and adds a follow_up line to `data.next`, plus `data.liveActivity.activityId`. With no helper, a
+  failing helper, the server flag off, a duty wallet, `arrived` or a waiting card, the answer is unchanged.
+- **New read-only `withdraw.mjs --check`.** Run by the watcher only. It reads the saved Batch, the relayer, the
+  bridge row and the wallet's Base USDC, and prints the stage updates. It never signs and never sends.
+- SKILL.md step 9: a follow_up line at the end of `data.next` is done instead of re-running later.
+
 ## 1.0.4
 
 - **Money can leave a country whose internet providers block Polymarket.** The proxy's

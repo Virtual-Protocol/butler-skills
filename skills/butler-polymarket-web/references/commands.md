@@ -88,6 +88,11 @@ for this withdraw; a rise in Base USDC counts as arrived only next to such a row
 the amount.
 The same key never signs twice and never re-reads the amount: a re-run only follows the withdraw.
 
+`withdraw.mjs --check --idempotency-key K` is internal: the live-activity watcher runs it, never the model.
+It only reads (the saved Batch, the relayer, the bridge row, the wallet's Base USDC): it never signs and never
+sends. It prints ONE JSON object, `{"updates":[...], "expectBy": ISO|null, "final": bool}`, with the whole
+known picture each time; it exits non-zero when it cannot read.
+
 | `status` | `data` | Meaning |
 | --- | --- | --- |
 | `pending_owner_signature` | `amountUsd`, `approvalId` | a card waits; nothing has left Polymarket |
