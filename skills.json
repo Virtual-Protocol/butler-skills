@@ -14,6 +14,11 @@
       "path": "skills/butler-polymarket-web"
     },
     {
+      "name": "derive-xyz",
+      "repo": "https://github.com/Virtual-Protocol/butler-skill-derive-xyz",
+      "ref": "v0.1.0"
+    },
+    {
       "name": "ondoperps-xyz",
       "path": "skills/ondoperps-xyz"
     },
@@ -30,8 +35,18 @@
       "path": "skills/papertrade-xyz"
     },
     {
+      "name": "paradex-trade",
+      "repo": "https://github.com/Virtual-Protocol/butler-skill-paradex-trade",
+      "ref": "v0.1.0"
+    },
+    {
       "name": "pearl-prl",
       "path": "skills/pearl-prl"
+    },
+    {
+      "name": "rysk-finance",
+      "repo": "https://github.com/Virtual-Protocol/butler-skill-rysk-finance",
+      "ref": "v0.1.0"
     },
     {
       "name": "stable-earn",
