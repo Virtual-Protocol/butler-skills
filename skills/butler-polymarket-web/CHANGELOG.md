@@ -1,5 +1,22 @@
 # Changelog
 
+## 1.0.3
+
+- **The owner is told when a Polymarket market they held settles.** `portfolio.mjs` now returns
+  `notices` on a `done` read, one per market that settled in the last 14 days (key
+  `settled:<conditionId hex>`, en/ko/zh text and push). The Butler's platforms sync sends each one once
+  as a Butler note with a push. The text says won (and what was paid, or that it waits to be claimed),
+  lost, a split payout, or bets on more than one side, with the payout in USD. Auto-claim no longer
+  pays out silently.
+- Sources: Polymarket's `REDEEM` activity for the Deposit Wallet (one extra Data API read per sync;
+  a claim of $0 is a loss), and positions still `redeemable` whose end day has passed. A market that
+  resolved before its end day and is not claimed yet is told at its end day, so its notice expiry never
+  moves. A failed activity read never fails the portfolio.
+- `portfolio.mjs` returns `awakeUntil`: a day after the latest end day among open bets ending within
+  the next 30 days, so the Butler stays up to deliver the result; null otherwise. Bets ending later do
+  not keep it up.
+- `BEVO_NOTICE_PREVIEW=1` (staging notice preview) uses a 30-day window and `preview:` keys.
+
 ## 1.0.2
 
 - **A bet that filled nothing is never reported as placed.** When an order's first answer was unclear

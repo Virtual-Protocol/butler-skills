@@ -4,7 +4,7 @@ import { mkdtempSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { parseVenueArgs, precheck, withdraw } from "../scripts/lib/venue.mjs";
-import { readPortfolio, toPortfolio } from "../scripts/lib/portfolio.mjs";
+import { awakeUntilOf, noticesOf, readPortfolio, readRedeems, toPortfolio } from "../scripts/lib/portfolio.mjs";
 import { privateKeyToAccount } from "viem/accounts";
 import { OWNER, OWNER_KEY, TOKEN, fakeNet, jsonResponse, rpcResult, word } from "./helpers/fake.mjs";
 import * as pm from "../scripts/lib/pm.mjs";
@@ -398,4 +398,134 @@ test("teardown: under $3 never leaves for Polygon while a position is still unso
   assert.equal(out.kept.find((k) => k.key === TOKEN).reason, "close_failed");
   assert.equal(out.kept.find((k) => k.key === "cash").reason, "refused", JSON.stringify(out));
   assert.ok(!net.calls.some((c) => c.path === "/submit"));
+});
+
+const NOW = Date.UTC(2026, 11, 16, 6, 0, 0);
+const CID = (c) => `0x${c.repeat(64)}`;
+const settledRow = (over = {}) => ({
+  tokenId: "1",
+  conditionId: CID("a"),
+  slug: "nba-lal",
+  title: "Pelicans vs. Lakers",
+  outcome: "Lakers",
+  shares: 10,
+  avgPrice: 0.4,
+  price: 1,
+  valueUsd: 10,
+  redeemable: true,
+  endDate: "2026-12-15",
+  ...over,
+});
+const redeemRow = (over = {}) => ({
+  type: "REDEEM",
+  condition_id: CID("b"),
+  title: "Timberwolves vs. Jazz",
+  slug: "nba-min-uta",
+  outcome: "Timberwolves",
+  size: 8,
+  usdc_size: 8,
+  timestamp: Math.floor(NOW / 1000) - 3600,
+  ...over,
+});
+
+test("settled notices: a claimed win, an unclaimed win and a loss each give one notice in three languages", () => {
+  const notices = noticesOf({
+    now: NOW,
+    positions: [settledRow(), settledRow({ conditionId: CID("c"), title: "Spurs vs. Cavaliers", outcome: "Spurs", price: 0, valueUsd: 0 })],
+    redeems: readRedeems([redeemRow()]),
+  });
+  assert.equal(notices.length, 3);
+  const byKey = Object.fromEntries(notices.map((n) => [n.key, n]));
+  const claimed = byKey[`settled:${"b".repeat(64)}`];
+  assert.equal(claimed.text.en, 'Your Polymarket bet on "Timberwolves vs. Jazz" (Timberwolves) won and paid about $8.00.');
+  assert.match(claimed.text.ko, /\$8\.00/);
+  assert.match(claimed.text.zh, /\$8\.00/);
+  assert.deepEqual(Object.keys(claimed.push).sort(), ["en", "ko", "zh"]);
+  assert.equal(claimed.subject, null);
+  assert.equal(claimed.expiresAt, new Date(NOW - 3_600_000 + 14 * 86_400_000).toISOString());
+  assert.match(byKey[`settled:${"a".repeat(64)}`].text.en, /won about \$10\.00\. It moves to your Polymarket cash once it is claimed\./);
+  assert.equal(byKey[`settled:${"c".repeat(64)}`].text.en, 'Your Polymarket bet on "Spurs vs. Cavaliers" (Spurs) lost, so it paid nothing.');
+  for (const n of notices) {
+    assert.match(n.key, /^[A-Za-z0-9][A-Za-z0-9:._-]*$/);
+    assert.ok(n.key.length <= 80);
+    for (const lang of ["en", "ko", "zh"]) assert.ok(n.text[lang].length <= 1000 && n.push[lang].length <= 120);
+  }
+});
+
+test("settled notices: the same market gets the same key whether it was read claimed or unclaimed, so it is sent once", () => {
+  const unclaimed = noticesOf({ now: NOW, positions: [settledRow({ conditionId: CID("b") })], redeems: [] });
+  const claimed = noticesOf({ now: NOW, positions: [], redeems: readRedeems([redeemRow()]) });
+  assert.equal(unclaimed[0].key, claimed[0].key);
+  const lostRedeem = noticesOf({ now: NOW, positions: [], redeems: readRedeems([redeemRow({ usdc_size: 0 })]) });
+  assert.match(lostRedeem[0].text.en, /lost, so it paid nothing/);
+});
+
+test("settled notices: both sides held, a split payout, and markets older than 14 days", () => {
+  const both = noticesOf({
+    now: NOW,
+    positions: [],
+    redeems: readRedeems([redeemRow({ outcome: "Timberwolves", size: 5, usdc_size: 5 }), redeemRow({ outcome: "Jazz", size: 3, usdc_size: 0 })]),
+  });
+  assert.equal(both.length, 1);
+  assert.equal(both[0].text.en, 'Polymarket market "Timberwolves vs. Jazz" settled. Your bets on more than one side paid about $5.00 in total.');
+  const split = noticesOf({ now: NOW, positions: [settledRow({ price: 0.5, valueUsd: 5 })], redeems: [] });
+  assert.match(split[0].text.en, /split payout\. Your bet \(Lakers\) is worth about \$5\.00\./);
+  const old = noticesOf({
+    now: NOW,
+    positions: [settledRow({ endDate: "2026-11-20" })],
+    redeems: readRedeems([redeemRow({ timestamp: Math.floor(NOW / 1000) - 15 * 86_400 })]),
+  });
+  assert.deepEqual(old, []);
+  const preview = noticesOf({ now: NOW, preview: true, positions: [settledRow({ endDate: "2026-11-20" })], redeems: [] });
+  assert.equal(preview.length, 1);
+  assert.match(preview[0].key, /^preview:settled:/);
+});
+
+test("settled notices: open bets, rows without an end day and bad redeem rows give none; at most 10", () => {
+  assert.deepEqual(noticesOf({ now: NOW, positions: [settledRow({ redeemable: false }), settledRow({ endDate: null })], redeems: [] }), []);
+  assert.deepEqual(noticesOf({ now: NOW, positions: [settledRow({ endDate: "2027-06-30" })], redeems: [] }), []);
+  const first = noticesOf({ now: NOW, positions: [settledRow()], redeems: [] });
+  const later = noticesOf({ now: NOW + 5 * 86_400_000, positions: [settledRow()], redeems: [] });
+  assert.equal(first[0].expiresAt, "2026-12-29T00:00:00.000Z");
+  assert.equal(later[0].expiresAt, first[0].expiresAt);
+  assert.deepEqual(readRedeems([redeemRow({ type: "TRADE" }), redeemRow({ condition_id: "0x12" }), redeemRow({ usdc_size: -1 }), null]), []);
+  const many = Array.from({ length: 12 }, (_, i) => settledRow({ conditionId: `0x${i.toString(16).padStart(64, "0")}` }));
+  assert.equal(noticesOf({ now: NOW, positions: many, redeems: [] }).length, 10);
+});
+
+test("awakeUntil keeps the Butler up until a day after an open bet's end day, only for bets ending within 30 days", () => {
+  const open = (endDate) => settledRow({ redeemable: false, endDate });
+  assert.equal(awakeUntilOf({ now: NOW, positions: [open("2026-12-18"), open("2026-12-17")] }), "2026-12-20T00:00:00.000Z");
+  assert.equal(awakeUntilOf({ now: NOW, positions: [open("2027-06-30")] }), null);
+  assert.equal(awakeUntilOf({ now: NOW, positions: [open("2026-12-10"), settledRow()] }), null);
+  assert.equal(awakeUntilOf({ now: NOW, positions: [] }), null);
+});
+
+test("portfolio: a done read carries notices from Polymarket's redeem activity and positions; a failed activity read still reports", async () => {
+  const activity = { data: [redeemRow()] };
+  const positions = {
+    data: [
+      { ...POSITIONS.data[0], end_date: "2026-12-20" },
+      { ...POSITIONS.data[1], end_date: "2026-12-15" },
+    ],
+  };
+  const net = fakeNet(async (call) => {
+    if (call.host.includes("rpc")) return rpcResult(call, (c) => (c.method === "eth_getCode" ? "0x6001" : word(1_000_000)));
+    if (call.path === "/v2/positions") return jsonResponse(positions);
+    if (call.path === "/v2/activity") return jsonResponse(activity);
+    return jsonResponse({ error: "no route" }, 404);
+  });
+  const r = await readPortfolio(OWNER, net, { now: NOW, preview: false });
+  assert.equal(r.status, "done");
+  const act = net.calls.find((c) => c.path === "/v2/activity");
+  assert.match(act.search, /type=REDEEM/);
+  assert.match(act.search, new RegExp(`user=${pm.depositWalletOf(OWNER)}`, "i"));
+  assert.deepEqual(r.notices.map((n) => n.key).sort(), [`settled:${"b".repeat(64)}`, `settled:${"ef".repeat(32)}`]);
+  assert.equal(r.awakeUntil, "2026-12-22T00:00:00.000Z");
+  assert.equal(r.data.positions.length, 1);
+  const down = await readPortfolio(OWNER, venueNet({ positions }), { now: NOW, preview: false });
+  assert.equal(down.status, "done");
+  assert.deepEqual(down.notices.map((n) => n.key), [`settled:${"ef".repeat(32)}`]);
+  const unused = await readPortfolio(OWNER, venueNet({ cash: 0, code: "0x", positions: { data: [] } }), { now: NOW });
+  assert.deepEqual(Object.keys(unused).sort(), ["data", "status"]);
 });

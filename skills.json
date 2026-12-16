@@ -2,6 +2,10 @@
   "comment": "The skill half of the butler-skills monorepo. Each skill lives under skills/<name>/ in this repository. Adding or updating a skill is a PR here — merging to main validates every entry and publishes dist/index.json and immutable per-version files to the dist branch. The `name` here must equal the frontmatter `name` in that folder's SKILL.md.",
   "skills": [
     {
+      "name": "aster-dex",
+      "path": "skills/aster-dex"
+    },
+    {
       "name": "butler-app-checkout",
       "path": "skills/butler-app-checkout"
     },
@@ -15,8 +19,7 @@
     },
     {
       "name": "derive-xyz",
-      "repo": "https://github.com/Virtual-Protocol/butler-skill-derive-xyz",
-      "ref": "v0.1.0"
+      "path": "skills/derive-xyz"
     },
     {
       "name": "ondoperps-xyz",
@@ -36,8 +39,7 @@
     },
     {
       "name": "paradex-trade",
-      "repo": "https://github.com/Virtual-Protocol/butler-skill-paradex-trade",
-      "ref": "v0.1.0"
+      "path": "skills/paradex-trade"
     },
     {
       "name": "pearl-prl",
@@ -45,8 +47,7 @@
     },
     {
       "name": "rysk-finance",
-      "repo": "https://github.com/Virtual-Protocol/butler-skill-rysk-finance",
-      "ref": "v0.1.0"
+      "path": "skills/rysk-finance"
     },
     {
       "name": "stable-earn",
