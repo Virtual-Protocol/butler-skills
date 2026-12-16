@@ -1,7 +1,7 @@
 ---
 name: butler-polymarket-web
 description: "Bet on Polymarket for your owner: trending markets and odds, your own Polymarket account, bet, sell, claim, fund and withdraw. Runs scripts; orders leave from the owner's country."
-version: 1.0.3
+version: 1.0.4
 metadata: {"butler":{"moneyMoving":true,"keywords":["polymarket","prediction market","trending on polymarket","polymarket odds","bet on","polymarket bet","buy yes","buy no","my polymarket","sell my polymarket","claim polymarket","withdraw from polymarket","deposit to polymarket"],"requires":{"bins":["acp","bevo-wallet","bevo-proxy","node","npm"]},"venue":{"id":"polymarket","precheck":["node","scripts/venue.mjs","precheck"],"withdraw":["node","scripts/venue.mjs","withdraw"]},"portfolio":{"script":"scripts/portfolio.mjs","site":"https://polymarket.com","name":"Polymarket","chains":["evm"]},"templates":["polymarket-bet"]}}
 ---
 
@@ -37,6 +37,9 @@ country. In a blocked country (`geoblocked`, `GEOBLOCKED`) **buys and deposits a
 "Polymarket isn't available for new bets in your country". Selling what the owner already holds is
 still tried if they ask (`sell.mjs`); Polymarket decides, and a refusal comes back as `GEOBLOCKED`.
 Never offer a market, a price, a deposit, another country, a browser, a VPN or any other way.
+`blocked_locally` / `VENUE_BLOCKED_LOCALLY`: the owner's internet providers block Polymarket; no bet,
+sell or deposit. `moneyOut: true`: money can come out (`setup.mjs` if `next.step` says so, then
+`withdraw.mjs` or `claim.mjs`).
 
 ### The account and its cards
 
@@ -70,7 +73,7 @@ a share minimum. Under $1 is refused: say so and ask; never raise the amount you
    node "${BEVO_SKILLS_DIR:-$HOME/skills}/butler-polymarket-web/scripts/status.mjs" --need 5
    ```
 
-   `data.next.status`: `country_unknown` / `proxy_off` → say `next.reason` and stop; `geoblocked` →
+   `data.next.status`: `country_unknown` / `proxy_off` / `blocked_locally` → say `next.reason` and stop (money-out above); `geoblocked` →
    say `next.reason`, no bets (a sell only if asked);
    `needs_setup` → step 2; `needs_deposit` → step 3 with `next.suggestedDepositUsd`; `ready` → step 4.
    `code: SESSION_EXPIRING` → offer step 2 soon (one card).
@@ -84,8 +87,7 @@ a share minimum. Under $1 is refused: say so and ask; never raise the amount you
    `in_progress` → run the SAME command again. `pending_owner_signature` → tell the owner to approve
    the card, then run `data.resume` (`data.otherSetup: true`: the card is another setup's, often a
    duty's, already waiting; no new card was filed). `ready` → step 4. Auto-claim is on by default
-   (`--auto-claim off` skips it). `data.notes` saying auto-claim is off: no card was filed for it;
-   `claim.mjs --auto-claim on` turns it on (one card).
+   (`--auto-claim off` skips it). `data.notes` saying auto-claim is off: step 8 turns it on (one card).
 
 3. [FIXED] **Deposit** (USDC on Base from this wallet into Polymarket, at least $3):
 
@@ -142,8 +144,7 @@ a share minimum. Under $1 is refused: say so and ask; never raise the amount you
    node "${BEVO_SKILLS_DIR:-$HOME/skills}/butler-polymarket-web/scripts/withdraw.mjs" --amount 10 --idempotency-key pm-wd-1208-1035
    ```
 
-   One card. $3 to $10,000 a time; `--all` takes all the cash (up to $10,000). Polymarket's bridge
-   pays it out on Base, usually within minutes. `pending_owner_signature` → the owner approves, then
+   One card. $3 to $10,000 a time; `--all` takes all of it (up to $10,000). `pending_owner_signature` → the owner approves, then
    the SAME command. `in_progress` or `on_the_way` → it has NOT arrived: say "on its way" and run the
    SAME command later. Say "arrived" only on `arrived`. `BRIDGE_FAILED` → give the owner `data.support`.
 
@@ -159,8 +160,7 @@ a share minimum. Under $1 is refused: say so and ask; never raise the amount you
 
 ### Portfolio
 
-`scripts/portfolio.mjs --address 0x...`: a read-only `portfolio/v1` view of one wallet's account,
-run by the Butler's sync (`references/commands.md`).
+`scripts/portfolio.mjs --address 0x...`: read-only `portfolio/v1` view for the Butler's sync.
 
 ### Duty usage
 
@@ -169,21 +169,20 @@ own new wallet, `fundUsdc` (the budget the owner named: "$5" is 5; never `USD` �
 `requestedDailyLimitUsdc`; under $3 cannot bet: ask) and `"autoExecute": true`. A duty sets itself up, funds itself and bets: never run `setup.mjs`,
 `deposit.mjs` or `bet.mjs` for its wallet yourself (`DUTY_RUNS_ITSELF`); tell the owner to approve
 the card the duty filed. Deleting it sells, claims and moves the cash to the owner's MAIN wallet as
-USDC on Base (an "in" row from its wallet at that time); under $3 stays in its Polymarket account. A funded duty that bet was funded: never say
+USDC on Base; under $3 stays in its Polymarket account. A funded duty that bet was funded: never say
 otherwise. An old duty (`acp site polymarket`, `SITE_RETIRED`): `references/duty.md`.
 
 ## Idempotency and retries
 
 Money steps refuse to run without `--idempotency-key`; a new one for every new ask
-(`pm-<step>-<MMDD-HHMM>`). You make the key yourself from the step and the time; never ask the owner
-for one. A money step with an unknown outcome (`ORDER_UNKNOWN`, a timeout, no
+(`pm-<step>-<MMDD-HHMM>`). Make it yourself; never ask the owner for one. A money step with an unknown outcome (`ORDER_UNKNOWN`, a timeout, no
 JSON): do not re-run it with a new key. Re-run the SAME command: it only looks the order up and never
 sends twice. Then `account.mjs`.
 
 - The same key never doubles: a finished bet replays with `replayed: true`; a different ask on an
   old key is `KEY_REUSED`.
-- `pending_owner_signature`: once the owner approved, run `data.resume` (the same command).
-- `in_progress`: run the same command again; it never signs a Batch twice.
+- `pending_owner_signature` (after approval: `data.resume`) and `in_progress`: run the same command;
+  it never signs a Batch twice.
 - One order at a time.
 
 ## Failure handling
@@ -191,7 +190,7 @@ sends twice. Then `account.mjs`.
 Follow `error.hint`. `NEEDS_SETUP` / `SESSION_EXPIRED` / `RELAYER_KEY_INVALID` → step 2, then retry
 once. `INSUFFICIENT_CASH` → step 3 or a smaller bet. `NOT_FILLED` → nothing traded; ask before
 retrying. `OWNER_DECLINED` → nothing happened. `PROXY_OFF`, `COUNTRY_UNKNOWN`, `EXIT_MISMATCH`,
-`GEOBLOCKED` → say it and stop (on a sell: Polymarket refused selling from this country); never
+`GEOBLOCKED`, `VENUE_BLOCKED_LOCALLY` → say it and stop (on a sell: Polymarket refused selling from this country); never
 another way. `BRIDGE_UNAVAILABLE` → nothing sent; the SAME command later. `SIGNER_OUTDATED` → the
 Butler needs a redeploy.
 Full table: `references/failures.md`.

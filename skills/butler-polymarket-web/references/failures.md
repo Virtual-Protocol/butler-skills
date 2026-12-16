@@ -3,6 +3,7 @@
 | `error.code` | What happened | Do |
 | --- | --- | --- |
 | `GEOBLOCKED` | On a bet or deposit: Polymarket's region check says blocked, nothing was sent. On a sell: Polymarket refused the order for the region (`data.sent: true`, nothing traded) | Say "Polymarket isn't available for new bets in your country" (a sell: "Polymarket refused selling this from your country"). Do not retry. Nothing else. |
+| `VENUE_BLOCKED_LOCALLY` | The owner's internet providers block Polymarket (`data.country`), so the proxy could not reach it. Nothing was sent (`data.sent: false`). `status.mjs` shows it as `blocked_locally` | Never bet, sell or deposit, and never retry a bet. Never suggest a VPN or another country. `data.moneyOut: true`: money already on Polymarket can still come out, so run `status.mjs`, then `setup.mjs` if `next.step` says `setup` (it makes only the sign-in key and the account, `ready_money_out`), then `withdraw.mjs` or `claim.mjs`. `data.moneyOut: false`: say the money is safe on Polymarket and stop. |
 | `EXIT_MISMATCH` | Polymarket saw a different country than the proxy's | Nothing was sent. Try once more in a minute; then say trading is unavailable now. |
 | `COUNTRY_UNKNOWN` | The owner's country is not known or too old | Ask the owner to open the Bevo app once, then try again. |
 | `PROXY_OFF` | The country proxy is off for this Butler | Say Polymarket trading is unavailable right now. Never another way. |
