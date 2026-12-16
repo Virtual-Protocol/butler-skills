@@ -14,14 +14,19 @@ await runScript(async () => {
   const owner = probe.address;
   const wallet = depositWalletOf(owner);
   let geo;
+  let blockedLocally = null;
   try {
     geo = await assertRegion(net, { allowBlocked: true });
   } catch (err) {
-    if (err instanceof SkillError && REGION_CODES.has(err.code)) {
+    if (err instanceof SkillError && err.code === "VENUE_BLOCKED_LOCALLY") {
+      blockedLocally = err;
+      geo = { blocked: false, country: err.data?.country ?? null };
+    } else if (err instanceof SkillError && REGION_CODES.has(err.code)) {
       const status = err.code === "COUNTRY_UNKNOWN" ? "country_unknown" : err.code === "PROXY_OFF" ? "proxy_off" : "geoblocked";
       return okEnvelope(status, { next: { status, code: err.code, reason: err.message, hint: err.hint }, region: err.data ?? null });
+    } else {
+      throw err;
     }
-    throw err;
   }
   const [{ value, state: vaultState }, agent, deployed, chain, balances] = await Promise.all([
     readItem(signerMod, owner),
@@ -32,7 +37,7 @@ await runScript(async () => {
   ]);
   let session = sessionHealth(value, agent);
   let verified = null;
-  if (session.ok && clobReady(value, agent)) {
+  if (!blockedLocally && session.ok && clobReady(value, agent)) {
     const listed = await sessionSigners(net, value.clob).catch(() => null);
     if (Array.isArray(listed)) {
       verified = listed.some((s) => s.address === agent.address.toLowerCase());
@@ -50,13 +55,27 @@ await runScript(async () => {
     cashUsd,
     needUsd,
   });
-  const next = geo.blocked
+  const isDeployed = deployed || chain.deployed;
+  const moneyOut = blockedLocally?.data?.moneyOut === true;
+  let next;
+  if (blockedLocally) {
+    const needsSetup = moneyOut && (!relayerReady(value, owner) || !isDeployed);
+    next = {
+      status: "blocked_locally",
+      code: "VENUE_BLOCKED_LOCALLY",
+      reason: blockedLocally.message,
+      hint: blockedLocally.hint,
+      moneyOut,
+      step: !moneyOut ? null : needsSetup ? "setup" : "withdraw",
+      command: !moneyOut ? null : needsSetup ? "setup.mjs" : "withdraw.mjs or claim.mjs",
+    };
+  } else next = geo.blocked
     ? { status: "geoblocked", code: "GEOBLOCKED", reason: `Polymarket isn't available for new bets in ${geo.country}.`, hint: BLOCKED_HINT, canSell: true }
     : computed;
   return okEnvelope(next.status, {
     wallet: owner,
     depositWallet: wallet,
-    region: { country: geo.country, blocked: geo.blocked },
+    region: { country: geo.country, blocked: geo.blocked, ...(blockedLocally ? { blockedLocally: true } : {}) },
     account: { deployed: deployed || chain.deployed, approvals: chain.approvalsOk, autoClaim: chain.autoClaim },
     trading: { ...vaultSummary(value, agent), daysLeft: session.daysLeft, verified },
     vaultState,

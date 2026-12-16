@@ -16,6 +16,7 @@ only), approvals, auto-claim and cash. `status` equals `data.next.status`:
 | --- | --- |
 | `country_unknown`, `proxy_off` | stop; say `next.reason` |
 | `geoblocked` | no bets or deposits; the account is still read, and `next.canSell` says a sell may be tried |
+| `blocked_locally` | the owner's internet providers block Polymarket; no bet, sell or deposit. `next.moneyOut` true: money already there can come out; `next.step` is `setup` (sign-in key or account missing) or `withdraw` (then `withdraw.mjs` or `claim.mjs`). `moneyOut` false: nothing can move; say the money is safe. `cashUsd` is still read |
 | `needs_setup` | `next.step`: `relayer_key` (sign-in), `account`, `approvals`, `session_key`, `clob`; `next.card` says whether a card comes |
 | `needs_deposit` | `next.suggestedDepositUsd` (at least 3) |
 | `ready` | `next.code: SESSION_EXPIRING` when the trading key has under 14 days; `next.notes` (auto-claim off) |
@@ -32,7 +33,7 @@ and a relayer key; the account (Deposit Wallet); one setup Batch (approvals and 
 session key itself, no card). On the main wallet a new account is 3 cards, a renewal 1. When only
 auto-claim is missing, the main wallet gets `data.notes` and no card. `in_progress` with
 `data.step`: run the same command again. `pending_owner_signature`: approve, then `data.resume`.
-`ready`: `data.sessionValidUntil`. `--rotate` makes a new trading key.
+`ready`: `data.sessionValidUntil`. `ready_money_out`: the owner's internet providers block Polymarket, so only the sign-in key and the account were done (no approvals, trading key or trading login); next is `withdraw.mjs` or `claim.mjs`. With no money-out fallback, setup stops with `VENUE_BLOCKED_LOCALLY`. `--rotate` makes a new trading key.
 
 ## markets.mjs `[--query TEXT | --slug SLUG | --event SLUG | --round ROUND | --trending] [--limit N]`
 
@@ -77,7 +78,7 @@ wallet, then waits up to 90 s for the cash. `deposit_card` (main wallet), `credi
 
 ## withdraw.mjs `(--amount USD | --all) --idempotency-key K`
 
-$3 to $10,000 (`--all` takes the cash, capped at $10,000: `data.restUsd` and `next` say the rest stays on
+Polymarket's bridge pays it out on Base, usually within minutes. $3 to $10,000 (`--all` takes the cash, capped at $10,000: `data.restUsd` and `next` say the rest stays on
 Polymarket, for a run with a NEW key). Asks Polymarket's
 bridge for this wallet's withdraw address (USDC on Base, paid to the signing wallet itself), saves it in
 the vault as `bridge.withdrawAddress`, then one Batch: ONE pUSD transfer to that address. The address is

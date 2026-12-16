@@ -116,7 +116,13 @@ async function setup() {
   assertDutyRunsItself(probe.walletScope);
   const owner = probe.address;
   const wallet = depositWalletOf(owner);
-  await assertRegion(net);
+  let moneyOutOnly = false;
+  try {
+    await assertRegion(net);
+  } catch (err) {
+    if (err?.code !== "VENUE_BLOCKED_LOCALLY" || err.data?.moneyOut !== true) throw err;
+    moneyOutOnly = true;
+  }
   const progress = readCache("setup", key) ?? { key };
   const done = [];
   lockHolder = { signerMod, owner, key };
@@ -162,6 +168,18 @@ async function setup() {
       return inProgress("account", done, { depositWallet: wallet });
     }
     done.push("account");
+  }
+
+  if (moneyOutOnly) {
+    await releaseSetupLock(signerMod, owner, key);
+    clearCache("setup", key);
+    return okEnvelope("ready_money_out", {
+      wallet: owner,
+      depositWallet: wallet,
+      done,
+      next: "Polymarket is blocked by internet providers in the owner's country, so betting, selling and deposits stay off. Money already on Polymarket can come out: run withdraw.mjs or claim.mjs.",
+      vaultState,
+    });
   }
 
   const chain = await readSetupState(net, wallet);
