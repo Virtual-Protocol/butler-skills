@@ -3127,3 +3127,27 @@ def test_script_venue_literal_mismatching_portfolio_name_fails(tmp_path):
 def test_script_venue_computed_value_is_skipped(tmp_path):
     d = _purpose_skill(tmp_path, script='cmd = ["acp", "trade", "send", "--venue", NAME]\n')
     assert _purpose_errors(d) == []
+
+
+@pytest.mark.parametrize(
+    ("rules", "problem"),
+    [
+        ([{"setting": "MARGIN_USD", "times": 2.2}], None),
+        ([{"setting": "DEPOSIT_USD"}, {"setting": "MARGIN_USD", "times": 1.03}], None),
+        ([], "1 to 4"),
+        ({"setting": "MARGIN_USD"}, "1 to 4"),
+        ([{"setting": "MARGIN"}], "must name a number"),
+        ([{"setting": "MARKET"}], "must name a number"),
+        ([{"setting": "MARGIN_USD", "times": 0}], "above 0"),
+        ([{"setting": "MARGIN_USD", "plus": 5}], "only setting and times"),
+    ],
+)
+def test_start_amount_names_numeric_settings(rules, problem):
+    issues = validate.Issues()
+    number = {"type": "number"}
+    params = {"properties": {"MARGIN_USD": number, "DEPOSIT_USD": number, "MARKET": {"type": "string"}}}
+    validate.check_start_amount(rules, params, issues)
+    if problem is None:
+        assert issues.errors == []
+    else:
+        assert problem in " ".join(str(e) for e in issues.errors)

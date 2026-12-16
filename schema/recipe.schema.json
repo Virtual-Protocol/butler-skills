@@ -92,6 +92,29 @@
         "properties"
       ]
     },
+    "startAmount": {
+      "type": "array",
+      "minItems": 1,
+      "maxItems": 4,
+      "description": "The least USDC a duty made from this template needs to run, which its Start card proposes: the first rule whose setting is filled, as that setting times `times` (1 by default). Without it the Butler guesses the figure from one trade's size.",
+      "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "setting"
+        ],
+        "properties": {
+          "setting": {
+            "type": "string"
+          },
+          "times": {
+            "type": "number",
+            "exclusiveMinimum": 0,
+            "maximum": 100
+          }
+        }
+      }
+    },
     "status": {
       "type": "object",
       "description": "The duty's status line, by state: the code calls bevo.status(\"<state>\", name=value) and this words it. \"starting\" shows before the first run. A line is a string, or {\"last\", \"next\"}. {next} is the next run; {name} is a value the code passes or a setting.",
