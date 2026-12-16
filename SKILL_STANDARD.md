@@ -294,6 +294,8 @@ Order    = {id, market, outcome|null, side: "buy"|"sell", type: "limit"|"stop"|"
             price|null, size, unit, filled|null, reservedUsd|null, placedAt (ISO-8601)|null}
 ```
 
+**A venue's "no value" is null, never 0.** Some venues send `0` (or `"0"`) for a figure they do not have: a 1x long has no liquidation price, a position without a stop has no stop price. A skill turns that into `null` in every output it prints (helper JSON, portfolio rows, a duty's notes), so a reader never sees "liquidation $0" and takes it for a real price. This holds for every price-like field of a perp or option position: liquidation, stop loss, take profit, trigger and strike. A duty's note leaves out the part whose value is null rather than printing a placeholder, and where the reason is known (the balance covers the position even at a price of zero) the skill says that instead.
+
 **Display (`summary`, `lines`).** A venue may tell the app how to show its account and each position as `Line` rows, so the app needs no venue-specific code. `data.summary` describes the account; `data.positions[].lines` describes one position. A skill that sends none changes nothing: the app shows its default rows.
 
 ```

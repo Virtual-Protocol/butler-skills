@@ -80,8 +80,9 @@ def _order_type(o):
 def _position(p, value, opened=None):
     details = [(label, p.get(field)) for label, field in (
         ("Position size (USD)", "notionalValue"), ("Leverage", "leverage"), ("Margin (USD)", "usedMargin"),
-        ("Liquidation price", "liquidationPrice"),
         ("Stop loss", "stopLossTriggerPrice"), ("Take profit", "takeProfitTriggerPrice"))]
+    if (_num(p.get("liquidationPrice")) or 0) > 0:
+        details.insert(3, ("Liquidation price", p.get("liquidationPrice")))
     return {"id": str(p["market"])[:120], "market": str(p["market"])[:120], "outcome": None,
             "side": str(p.get("direction"))[:20], "size": abs(_num(p.get("netQuantity")) or 0), "unit": _unit(p["market"]),
             "entryPrice": _num(p.get("averageEntryPrice"), 0), "markPrice": _num(p.get("markPrice"), 0),
