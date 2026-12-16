@@ -2,7 +2,7 @@ name: publish
 
 on:
   push:
-    branches: [main]
+    branches: [main, dev]
   workflow_dispatch:
 
 permissions:
@@ -11,7 +11,7 @@ permissions:
   id-token: write
 
 concurrency:
-  group: publish-dist
+  group: publish-${{ github.ref_name }}
   cancel-in-progress: false
 
 jobs:
@@ -45,35 +45,43 @@ jobs:
       - name: Publish the standalone tools
         run: python3 scripts/publish_tools.py
 
-      - name: Push orphan dist branch
+      - name: Push orphan dist branch (main -> dist, dev -> dist-staging)
         run: |
           set -euo pipefail
+          case "${GITHUB_REF_NAME}" in
+            main) DIST_BRANCH="dist" ;;
+            dev)  DIST_BRANCH="dist-staging" ;;
+            *)
+              echo "ERROR: publish.yml only publishes from main or dev (got ${GITHUB_REF_NAME})" >&2
+              exit 1
+              ;;
+          esac
           SRC_SHA="${GITHUB_SHA:-$(git rev-parse HEAD)}"
           DIST_TMP="$(mktemp -d)"
           trap 'rm -rf "$DIST_TMP"' EXIT
           cp -a dist/. "$DIST_TMP/"
-          git -C "$DIST_TMP" init -q -b dist
+          git -C "$DIST_TMP" init -q -b "$DIST_BRANCH"
           git -C "$DIST_TMP" config user.name "github-actions[bot]"
           git -C "$DIST_TMP" config user.email "41898282+github-actions[bot]@users.noreply.github.com"
           git -C "$DIST_TMP" add -A
-          git -C "$DIST_TMP" commit -q -m "dist: publish from ${SRC_SHA}"
-          git fetch --force "$DIST_TMP" dist:refs/heads/dist
-          git push --force origin refs/heads/dist:refs/heads/dist
+          git -C "$DIST_TMP" commit -q -m "${DIST_BRANCH}: publish from ${SRC_SHA}"
+          git fetch --force "$DIST_TMP" "${DIST_BRANCH}:refs/heads/${DIST_BRANCH}"
+          git push --force origin "refs/heads/${DIST_BRANCH}:refs/heads/${DIST_BRANCH}"
 
-      # Keep GitHub Pages updated while the repository is still public during cutover.
+      # Keep GitHub Pages updated from main only while the repository is still public during cutover.
       # Once the repo is flipped private, these steps skip automatically and containers
-      # sync exclusively from the `dist` branch over SSH.
+      # sync exclusively from the `dist` / `dist-staging` branches over SSH.
       - uses: actions/configure-pages@v5
-        if: github.event.repository.private != true
+        if: github.ref_name == 'main' && github.event.repository.private != true
 
       - uses: actions/upload-pages-artifact@v3
-        if: github.event.repository.private != true
+        if: github.ref_name == 'main' && github.event.repository.private != true
         with:
           path: dist
 
   deploy:
     needs: build
-    if: github.event.repository.private != true
+    if: github.ref_name == 'main' && github.event.repository.private != true
     runs-on: ubuntu-latest
     environment:
       name: github-pages
