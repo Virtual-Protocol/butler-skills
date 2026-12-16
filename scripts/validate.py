@@ -404,6 +404,28 @@ def check_params_conditionals(params: dict, issues: Issues) -> None:
                         )
 
 
+def check_start_amount(rules, params, issues: Issues) -> None:
+    """`startAmount`: what the Start card proposes, as [{setting, times}]. A rule that names
+    no numeric setting would be skipped at filing and the card would fall back to a guess."""
+    if not isinstance(rules, list) or not 1 <= len(rules) <= 4:
+        issues.error("startAmount", "must be an array of 1 to 4 {setting, times} rules")
+        return
+    props = params.get("properties") if isinstance(params, dict) else None
+    props = props if isinstance(props, dict) else {}
+    for i, rule in enumerate(rules):
+        at = f"startAmount[{i}]"
+        if not isinstance(rule, dict) or set(rule) - {"setting", "times"}:
+            issues.error(at, "must be an object holding only setting and times")
+            continue
+        setting = rule.get("setting")
+        declared = props.get(setting) if isinstance(setting, str) else None
+        if not isinstance(declared, dict) or declared.get("type") not in ("number", "integer"):
+            issues.error(f"{at}.setting", f"{setting!r} must name a number or integer setting in params.properties")
+        times = rule.get("times", 1)
+        if isinstance(times, bool) or not isinstance(times, (int, float)) or not 0 < times <= 100:
+            issues.error(f"{at}.times", f"must be a number above 0 and at most 100, got {times!r}")
+
+
 def check_recipe_json(recipe: dict, expected_id: str | None, issues: Issues, skill_template: bool = False) -> None:
     """expected_id is the directory/registry name in registry mode, or None
     in --standalone mode (the id only has to be a valid template id there).
@@ -457,6 +479,9 @@ def check_recipe_json(recipe: dict, expected_id: str | None, issues: Issues, ski
     keys = recipe.get("keys")
     if keys is not None and (not isinstance(keys, list) or not all(isinstance(k, str) for k in keys)):
         issues.error("keys", "must be an array of strings")
+
+    if "startAmount" in recipe:
+        check_start_amount(recipe["startAmount"], recipe.get("params"), issues)
 
     params = recipe.get("params")
     if params is not None:
