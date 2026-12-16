@@ -2085,9 +2085,76 @@ def setup_once(wallet, key, budget=None):
     return {"ready": False, "fatal": "below_minimum"}, False
 
 
-def skipped(reason, why=None):
-    """`why`, for the copy's log: what the venue or this skill said, where `reason` is one word for many."""
-    return {"status": "skipped", "reason": reason, **({"detail": why[:200]} if why else {})}
+#: Why a copied trade was skipped, as its copier reads it: the platform says which trade, then this, in the
+#: owner's app language (`rail.lang`). Nothing here for `nothing_held` and `unclear`, which the copier is not told of.
+SKIP_WORDS = {
+    "share_small": {
+        "en": "Derive's smallest {asset} option order is {least}, and your copy's share is under that. Following it "
+              "takes about ${need}, and your copy has ${have}.",
+        "ko": "Derive의 {asset} 옵션 최소 주문은 {least}인데, 복사 몫이 그보다 작아요. 따라 하려면 약 ${need}가 필요하고, "
+              "복사에는 ${have}가 있어요.",
+        "zh": "Derive 的 {asset} 期权最小下单量为 {least}，而你的跟单份额低于该数量。跟上这笔交易约需 ${need}，你的跟单现有 ${have}。"},
+    "cash_short": {
+        "en": "The smallest order takes about ${need} on Derive, and your copy has ${have} free there.",
+        "ko": "최소 주문에 Derive에서 약 ${need}가 필요한데, 복사가 쓸 수 있는 금액은 ${have}예요.",
+        "zh": "在 Derive 上最小一笔订单约需 ${need}，而你的跟单在那里可用 ${have}。"},
+    "venue_cash_short": {
+        "en": "Your copy doesn't have enough free money on Derive for this order.",
+        "ko": "Derive에 이 주문을 낼 만큼 쓸 수 있는 돈이 없어요.",
+        "zh": "你的跟单在 Derive 上的可用资金不足以下这笔订单。"},
+    "close_small": {
+        "en": "Derive's smallest {asset} option order is {least}, and your copy's share of this close is under that.",
+        "ko": "Derive의 {asset} 옵션 최소 주문은 {least}인데, 이번에 닫을 복사 몫이 그보다 작아요.",
+        "zh": "Derive 的 {asset} 期权最小下单量为 {least}，而你的跟单此次应平仓的份额低于该数量。"},
+    "margin": {
+        "en": "Derive didn't accept the order on the collateral your copy has.",
+        "ko": "복사가 가진 담보로는 Derive가 이 주문을 받지 않았어요.",
+        "zh": "以你的跟单现有的抵押，Derive 没有接受这笔订单。"},
+    "not_filled": {
+        "en": "Nobody on Derive took the order near its fair price.",
+        "ko": "Derive에서 적정가 근처로 주문을 받아 준 사람이 없었어요.",
+        "zh": "在 Derive 上，没有人在公允价格附近接单。"},
+    "expired": {
+        "en": "The trade reached your copy too late to follow.",
+        "ko": "거래가 복사에 너무 늦게 전달돼 따라 할 수 없었어요.",
+        "zh": "这笔交易传到你的跟单时已太晚，无法跟上。"},
+    "price_unknown": {
+        "en": "There was no price on Derive to trade this option at.",
+        "ko": "Derive에 이 옵션을 거래할 가격이 없었어요.",
+        "zh": "Derive 上没有可用于交易该期权的价格。"},
+    "fraction_unknown": {
+        "en": "How much the leader traded isn't known.",
+        "ko": "리더가 얼마나 거래했는지 알 수 없어요.",
+        "zh": "无法得知领投者交易了多少。"},
+    "opposite_held": {
+        "en": "Your copy already holds the other side of this option.",
+        "ko": "복사가 이미 이 옵션의 반대 방향을 들고 있어요.",
+        "zh": "你的跟单已持有该期权的相反方向。"},
+    "unsupported": {
+        "en": "Copies can't follow this kind of trade on Derive.",
+        "ko": "Derive에서 이런 거래는 복사할 수 없어요.",
+        "zh": "在 Derive 上，跟单无法跟随这类交易。"},
+    "not_ready": {
+        "en": "Your copy's Derive account wasn't ready to trade.",
+        "ko": "복사의 Derive 계정이 거래할 준비가 되지 않았어요.",
+        "zh": "你的跟单的 Derive 账户尚未准备好交易。"},
+}
+
+
+def skipped(reason, why=None, words=None, **values):
+    """`message` is why in the copier's words (`words` in SKIP_WORDS, the reason itself by default); `why`, for
+    the copy's records, is what the venue or this skill said, where `reason` is one word for many."""
+    said = SKIP_WORDS.get(words or reason)
+    return {"status": "skipped", "reason": reason,
+            **({"message": said[rail.lang()].format(**values)} if said else {}),
+            **({"detail": why[:200]} if why else {})}
+
+
+def short_of(reason, need, have, **values):
+    """A skip for want of money: about what the copy would need to follow the open, and what it has."""
+    need, have = "%.2f" % (math.ceil(need * 100 - 1e-6) / 100), "%.2f" % have
+    return skipped(reason, "needs $%s, has $%s" % (need, have),
+                   "cash_short" if reason == "venue_cash_short" else "share_small", need=need, have=have, **values)
 
 
 def action_of(text):
@@ -2148,26 +2215,27 @@ COPY_PART_BELOW = 0.98
 
 def copy_order(action, trader, key, tries=0):
     """The order a copy places for `action` on its try number `tries`: (argv-like Namespace, None) or (None,
-    skipped reason). Each try has a key of its own and the action's one label, which names its fills."""
+    the skip). Each try has a key of its own and the action's one label, which names its fills."""
     verb, side = action.get("verb"), action.get("side")
     inst_card = action.get("instrument") if isinstance(action.get("instrument"), dict) else {}
     name = str(inst_card.get("positionKey") or inst_card.get("name") or "").upper()
     parts = parse_option(name)
     if verb not in ("open", "close") or side not in ("long", "short") or not parts:
-        return None, "unsupported"
+        return None, skipped("unsupported")
     if verb == "open" and side == "short" and parts["type"] == "C":
-        return None, "unsupported"
+        return None, skipped("unsupported")
     size = action.get("size") if isinstance(action.get("size"), dict) else {}
     leader = action.get("leaderFill") if isinstance(action.get("leaderFill"), dict) else {}
     leader_price = num(leader.get("priceUsd") if leader.get("priceUsd") is not None else leader.get("price"))
     if verb == "open" and not leader_price > 0:
-        return None, "price_unknown"
+        return None, skipped("price_unknown")
     inst, ticker = rail.parallel(lambda: instrument_of(name),
                                  lambda: public("public/get_ticker", {"instrument_name": name}) or {})
     mark, index = num(ticker.get("M")), num(ticker.get("I"))
     if not inst.get("is_active") or not mark > 0:
-        return None, "price_unknown"
+        return None, skipped("price_unknown")
     step, least = num(inst.get("amount_step")), num(inst.get("minimum_amount"))
+    smallest = {"asset": parts["underlying"], "least": "%g" % least}
     sell = (verb == "open" and side == "short") or (verb == "close" and side == "long")
     import venue
     account = read_account(trader)
@@ -2182,14 +2250,14 @@ def copy_order(action, trader, key, tries=0):
     if verb == "close":
         fraction = num(size.get("positionFraction"))
         if size.get("basis") not in (None, "position") or not 0 < fraction <= 1:
-            return None, "fraction_unknown"
+            return None, skipped("fraction_unknown")
         held = next((p["size"] for v in account["accounts"] for p in v["positions"]
                      if p["instrument"] == name and p["size"] != 0), 0.0)
         if not held or (held < 0) != (side == "short"):
-            return None, "nothing_held"
+            return None, skipped("nothing_held")
         n = abs(held) if fraction >= 0.999 else floor_to_step(abs(held) * fraction, step)
         if n + 1e-9 < least:
-            return None, "below_minimum"
+            return None, skipped("below_minimum", words="close_small", **smallest)
         ceiling = fee_ceiling_usd(inst, index, mark, n)
         # The teardown's fair-close edge, wherever the leader filled, and never under a tick off the mark: a
         # close skipped because a cheap option's bound rounds to no price leaves the copy holding.
@@ -2206,22 +2274,25 @@ def copy_order(action, trader, key, tries=0):
     else:
         fraction = num(size.get("cashFraction"))
         if size.get("basis") not in (None, "cash") or not 0 < fraction <= 1:
-            return None, "fraction_unknown"
+            return None, skipped("fraction_unknown")
         if any(p["instrument"] == name and p["size"] and (p["size"] < 0) != (side == "short")
                for v in account["accounts"] for p in v["positions"]):
-            return None, "opposite_held"  # it would net as a close nobody asked for
+            return None, skipped("opposite_held")  # it would net as a close nobody asked for
         book = action.get("book") if isinstance(action.get("book"), dict) else {}
         fixed = fee_ceiling_usd(inst, index, mark, 0)
 
+        def per_unit(price):
+            return parts["strike"] if sell else price * (1 + rate) + fee_ceiling_usd(inst, index, mark, 1) - fixed
+
         def contracts(cash, price):
-            per_unit = parts["strike"] if sell else price * (1 + rate) + fee_ceiling_usd(inst, index, mark, 1) - fixed
-            return floor_to_step(max(0.0, cash - (0 if sell else fixed)) / per_unit, step)
+            return floor_to_step(max(0.0, cash - (0 if sell else fixed)) / per_unit(price), step)
 
         # The share is of the copy's whole cash: Derive's free USDC plus `book.cashUsd`, the server's
         # count of the copy wallet and its other skills' free cash. Only what is at Derive can be
         # spent, fees included.
         wallet = max(0.0, num(book.get("cashUsd")))
         spend = fraction * (wallet + free)
+        part = 0.0  # the strike x size sold on part collateral
         if pct != FULL_COVER_PCT:
             # The leader posted part collateral. The copy does too only where that leaves its own account
             # clearly under full cover; else it sells at full cover, as any other open (it holds less than
@@ -2234,7 +2305,7 @@ def copy_order(action, trader, key, tries=0):
             held = sum(p["strike"] * -p["size"] for v in account["accounts"] for p in v["positions"]
                        if p.get("type") == "P" and p["size"] < 0) if account["exists"] else 0.0
             if notional > 0 and usdc + notional * dear < COPY_PART_BELOW * (held + notional):
-                spend = free = notional
+                spend = free = part = notional
             else:
                 pct = FULL_COVER_PCT
                 ns.collateral_pct = None
@@ -2249,7 +2320,14 @@ def copy_order(action, trader, key, tries=0):
         n = contracts(min(spend, free), bound)
         wanted = contracts(spend, bound)
         if n + 1e-9 < least:
-            return None, "venue_cash_short" if wanted + 1e-9 >= least else "below_minimum"
+            if part:
+                # Both the share and the cap grow with the copy's money, so it would need that much more.
+                return None, short_of("below_minimum", (usdc + wallet) * least * parts["strike"] / part,
+                                      usdc + wallet, **smallest)
+            cost = least * per_unit(bound) + (0 if sell else fixed)
+            if wanted + 1e-9 >= least:
+                return None, short_of("venue_cash_short", cost, free, **smallest)
+            return None, short_of("below_minimum", cost / fraction, wallet + free, **smallest)
         ceiling = fee_ceiling_usd(inst, index, mark, n)
         if sell:
             ns.op, ns.size = "open", n
@@ -2313,9 +2391,9 @@ def copy(args):
             if expired(action):
                 return answer(skipped("not_filled" if tries else "expired"))
             trader = copy_trader()
-            ns, reason = (None, "not_ready") if trader is None else copy_order(action, trader, key, tries)
-            if reason:
-                return answer(skipped(reason))
+            ns, skip = (None, skipped("not_ready")) if trader is None else copy_order(action, trader, key, tries)
+            if skip:
+                return answer(skip)
             s["trade"], s["expires_at"] = vars(ns), action.get("expiresAt")
             st.save()
         ns = argparse.Namespace(**s["trade"])

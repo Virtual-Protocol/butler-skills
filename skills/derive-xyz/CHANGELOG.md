@@ -1,5 +1,12 @@
 # Changelog
 
+## 0.1.1
+
+- **A skipped copy says why in the copier's language.** `copy` answers a skip with `message`, one or two
+  sentences in the owner's app language (English, Korean or Chinese): Derive's smallest order and about how much money would
+  follow the trade when the copy's share is too small, and a line of its own for every other reason
+  the copier should hear. Sizing and the reasons themselves are unchanged.
+
 ## 0.1.0
 
 The first release listed in the Butler skills registry. It holds everything below, built and tested

@@ -594,6 +594,8 @@ stops trading until it is set up again.
 
 Skip reasons: `below_minimum`, `venue_cash_short`, `margin`, `nothing_held`, `price_unknown`,
 `opposite_held`, `fraction_unknown`, `not_ready`, `not_filled`, `expired`, `unsupported`, `unclear`.
+Each carries `message`, why in the copier's app language, but for `nothing_held` and
+`unclear`; the platform shows it in the copy's chat. `detail` is for the copy's records.
 Running the same key again answers the same outcome and never places a second order.
 
 ### What a copy follows
