@@ -3703,12 +3703,26 @@ def check_listed_skill_dependencies(skill_dirs: list[Path]) -> dict[str, list[st
 
 
 def _clone_entries(rows: list[dict], work_dir: Path) -> list[Path]:
-    """One directory per entry, named after it. An entry with a `path` (a template
-    living in a folder of a bigger repo) is cloned under `.repos/`, which no entry
-    name can be, and its folder is what gets validated."""
+    """One directory per entry, named after it.
+
+    Monorepo entries (no `repo`, only `path`) resolve directly against REPO_ROOT
+    without cloning. External entries (with `repo`) shallow-clone into `work_dir`
+    (under `.repos/` when `path` is also set)."""
     dirs: list[Path] = []
+    repo_root = REPO_ROOT.resolve()
     for entry in rows:
-        name, repo, ref, sub = entry["name"], entry["repo"], entry.get("ref") or "main", entry.get("path")
+        name = entry["name"]
+        sub = entry.get("path")
+        repo = entry.get("repo")
+        if not repo:
+            if not sub:
+                raise SystemExit(f"{name}: registry entry has neither `path` nor `repo`")
+            dest = (REPO_ROOT / sub).resolve()
+            if dest.name != name or not dest.is_relative_to(repo_root) or not dest.is_dir():
+                raise SystemExit(f"{name}: local path {sub!r} must be a folder in this repo named {name!r}")
+            dirs.append(dest)
+            continue
+        ref = entry.get("ref") or "main"
         checkout = work_dir / ".repos" / name if sub else work_dir / name
         try:
             subprocess.run(

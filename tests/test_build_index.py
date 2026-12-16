@@ -716,3 +716,80 @@ def test_a_changed_copy_block_is_called_out_and_an_unchanged_one_is_not(tmp_path
     _build(tmp_path / "b", monkeypatch, live=same, dry_run=True,
            skills=[{"name": "valid", "repo": _copy_skill_repo(tmp_path / "b" / "src"), "ref": "main"}])
     assert "Copyable skill" not in capsys.readouterr().out
+
+
+def test_monorepo_local_entries_build_without_cloning_and_copy_portfolio_icon(tmp_path, monkeypatch):
+    root = tmp_path / "monorepo"
+    (root / "templates" / "dca").mkdir(parents=True)
+    (root / "templates" / "dca" / "recipe.json").write_text(RECIPE_JSON)
+    (root / "templates" / "dca" / "duty.py").write_text("import bevo\nbevo.log('x')\n")
+    (root / "templates" / "dca" / "README.md").write_text("# dca\n")
+
+    skill_dir = root / "skills" / "valid"
+    shutil.copytree(SKILL_FIXTURES / "valid", skill_dir)
+    md = skill_dir / "SKILL.md"
+    bins = '"requires":{"bins":["acp","bevo-read","bevo-notify"]'
+    portfolio = {
+        "script": "scripts/portfolio.mjs",
+        "site": "https://outcome.xyz",
+        "name": "Outcome",
+        "chains": ["evm"],
+        "icon": "assets/icon.png",
+    }
+    (skill_dir / "assets").mkdir()
+    (skill_dir / "assets" / "icon.png").write_bytes(b"\x89PNG\r\n\x1a\n" + b"\x00" * 64)
+    (skill_dir / "scripts").mkdir()
+    (skill_dir / "scripts" / "portfolio.mjs").write_text("// fixture\n")
+    (skill_dir / "test").mkdir()
+    (skill_dir / "test" / "portfolio.test.mjs").write_text("// fixture\n")
+    text = md.read_text().replace(bins, bins + '},"portfolio":' + json.dumps(portfolio, separators=(",", ":")), 1)
+    text = text.replace('"portfolio":' + json.dumps(portfolio, separators=(",", ":")) + "}", '"portfolio":' + json.dumps(portfolio, separators=(",", ":")), 1)
+    md.write_text(text + "\n### Portfolio\n\nRun `scripts/portfolio.mjs --wallet <addr>`.\n")
+
+    (root / "templates.json").write_text(json.dumps({"templates": [{"name": "dca", "path": "templates/dca"}]}))
+    (root / "skills.json").write_text(json.dumps({"skills": [{"name": "valid", "path": "skills/valid"}]}))
+    (root / "yanked.json").write_text(json.dumps({"yanked": []}))
+    git("init", "-q", "-b", "main", cwd=root)
+    git("add", "-A", cwd=root)
+    git("commit", "-q", "-m", "monorepo", cwd=root)
+    commit = head(root)
+
+    live_path = tmp_path / "live.json"
+    live_path.write_text(json.dumps({"skills": []}))
+    monkeypatch.setattr(build_index, "REPO_ROOT", root)
+    monkeypatch.setattr(build_index, "REGISTRY_PATH", root / "templates.json")
+    monkeypatch.setattr(build_index, "SKILLS_REGISTRY_PATH", root / "skills.json")
+    monkeypatch.setattr(build_index, "YANKED_PATH", root / "yanked.json")
+    monkeypatch.setenv(build_index.LIVE_INDEX_ENV, live_path.as_uri())
+    import sys as _sys
+    monkeypatch.setattr(_sys, "argv", ["build_index.py"])
+    assert build_index.main() == 0
+
+    index = json.loads((root / "dist" / "index.json").read_text())
+    [tmpl] = index["templates"]
+    assert tmpl["source"] == {
+        "repo": "Virtual-Protocol/butler-skills",
+        "ref": "main",
+        "commit": commit,
+        "path": "templates/dca",
+    }
+    [skill] = index["skills"]
+    assert skill["source"] == {
+        "repo": "Virtual-Protocol/butler-skills",
+        "ref": "main",
+        "commit": commit,
+    }
+    assert "assets/icon.png" not in [f["path"] for f in skill["files"]]
+    assert (root / "dist" / "skills" / "valid" / "1.0.0" / "assets" / "icon.png").is_file()
+
+
+def test_fetch_live_index_reads_from_git_dist_branch(tmp_path, monkeypatch):
+    root = tmp_path / "repo"
+    root.mkdir()
+    git("init", "-q", "-b", "dist", cwd=root)
+    (root / "index.json").write_text(json.dumps({"schemaVersion": 3, "skills": [{"name": "a", "version": "1.0.0"}]}))
+    git("add", "index.json", cwd=root)
+    git("commit", "-q", "-m", "dist", cwd=root)
+    monkeypatch.setattr(build_index, "REPO_ROOT", root)
+    loaded = build_index.fetch_live_index("git:dist:index.json")
+    assert loaded == {"schemaVersion": 3, "skills": [{"name": "a", "version": "1.0.0"}]}

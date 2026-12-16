@@ -3,33 +3,27 @@ name: publish
 on:
   push:
     branches: [main]
-  # A template or skill update is a push to ITS repo, not to this one, so nothing
-  # here would notice it. This is what makes "PR only to add or remove an entry"
-  # true: every build re-resolves each templates.json / skills.json ref to a commit.
-  schedule:
-    - cron: "17 * * * *"
   workflow_dispatch:
 
 permissions:
-  contents: read
+  contents: write
   pages: write
   id-token: write
 
 concurrency:
-  group: pages
+  group: publish-dist
   cancel-in-progress: false
 
 jobs:
   build:
     runs-on: ubuntu-latest
     steps:
-      # Templates and skills live in their own repos; build_index.py clones each
-      # templates.json / skills.json entry at its ref and builds the index (files[] +
-      # sha256 + source.commit) from that throwaway checkout. Nothing about either is
-      # stored here.
       - uses: actions/checkout@v4
         with:
           fetch-depth: 0
+
+      - name: Fetch dist branch for immutability check (if published)
+        run: git fetch --depth 1 origin dist:refs/remotes/origin/dist || true
 
       - uses: actions/setup-python@v5
         with:
@@ -39,42 +33,47 @@ jobs:
         with:
           node-version: "24"
 
-      - name: Install check for listed Node skills
+      - name: Registry listing
+        run: python3 scripts/check_registry.py
+
+      - name: Validate all templates and skills (with Node install check)
         run: python3 scripts/validate.py --all --install-check
 
-      # ONE channel. A Pages deploy replaces the WHOLE site, so this single run
-      # produces the whole registry: dist/index.json (the moving pointer) plus
-      # dist/templates/<name>/<version>/ and dist/skills/<name>/<version>/ (the
-      # immutable store). Merging to main IS
-      # the publish action — there is no separate release tag gating it, and no
-      # per-environment view. A duty pins the version it was created from
-      # (`env.RECIPE`), which is the only supported way to not move with the index.
-      #
-      # build_index.py refuses to overwrite a published version dir with
-      # different bytes, so a template changed without a version bump fails here
-      # instead of silently republishing version 1 with new content. Skills are
-      # stricter: every listed skill must pass validate.py (any error fails the
-      # build and leaves the last deploy live), and a skill name@version the live
-      # index already serves may not change bytes.
       - name: Build the index (this commit)
         run: python3 scripts/build_index.py
 
-      # The standalone developer tools, served next to the index so a template repo never
-      # has to clone this registry to validate:
-      #   tools/validate.py, tools/replay.py, tools/stub_bevo.py,
-      #   tools/fixtures/<every file under tests/fixtures/>
-      # replay.py downloads stub_bevo.py + fixtures from here when they are not beside it.
       - name: Publish the standalone tools
         run: python3 scripts/publish_tools.py
 
+      - name: Push orphan dist branch
+        run: |
+          set -euo pipefail
+          SRC_SHA="${GITHUB_SHA:-$(git rev-parse HEAD)}"
+          DIST_TMP="$(mktemp -d)"
+          trap 'rm -rf "$DIST_TMP"' EXIT
+          cp -a dist/. "$DIST_TMP/"
+          git -C "$DIST_TMP" init -q -b dist
+          git -C "$DIST_TMP" config user.name "github-actions[bot]"
+          git -C "$DIST_TMP" config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git -C "$DIST_TMP" add -A
+          git -C "$DIST_TMP" commit -q -m "dist: publish from ${SRC_SHA}"
+          git fetch --force "$DIST_TMP" dist:refs/heads/dist
+          git push --force origin refs/heads/dist:refs/heads/dist
+
+      # Keep GitHub Pages updated while the repository is still public during cutover.
+      # Once the repo is flipped private, these steps skip automatically and containers
+      # sync exclusively from the `dist` branch over SSH.
       - uses: actions/configure-pages@v5
+        if: github.event.repository.private != true
 
       - uses: actions/upload-pages-artifact@v3
+        if: github.event.repository.private != true
         with:
           path: dist
 
   deploy:
     needs: build
+    if: github.event.repository.private != true
     runs-on: ubuntu-latest
     environment:
       name: github-pages

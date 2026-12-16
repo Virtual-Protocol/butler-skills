@@ -1,0 +1,101 @@
+{
+  "id": "ondo-delta-neutral",
+  "description": "Farm Ondo Perps rewards without a price bet: hold BTC or ETH on Ondo and the same size the other way on Hyperliquid, from the duty's own wallet.",
+  "keywords": [
+    "delta neutral",
+    "delta-neutral",
+    "farm",
+    "funding",
+    "hedge",
+    "hedged",
+    "hyperliquid",
+    "market neutral",
+    "ondo",
+    "ondo perps",
+    "ondo rewards",
+    "ondoperps",
+    "points",
+    "rewards"
+  ],
+  "triggers": [
+    "timer"
+  ],
+  "keys": [
+    "dn:<duty>:setup:bridge:<n>",
+    "dn:<duty>:setup:deposit:<n>",
+    "dn:<duty>:<open|close>:<n>",
+    "order:<duty>:fund:<attempt>",
+    "order:<duty>:hedge:<n>:<attempt>"
+  ],
+  "params": {
+    "type": "object",
+    "additionalProperties": false,
+    "required": [
+      "ONDO_SCRIPTS",
+      "MARKET",
+      "MARGIN_USD"
+    ],
+    "properties": {
+      "ONDO_SCRIPTS": {
+        "type": "string",
+        "minLength": 1,
+        "description": "Full path of the ondoperps-xyz skill's scripts folder: what echo \"${BEVO_SKILLS_DIR:-$HOME/skills}/ondoperps-xyz/scripts\" prints in the chat that files the duty."
+      },
+      "MARKET": {
+        "enum": [
+          "BTC",
+          "ETH"
+        ],
+        "description": "The coin held on both venues."
+      },
+      "MARGIN_USD": {
+        "type": "number",
+        "minimum": 50,
+        "description": "The owner's own dollars behind EACH side. Each side's position is this times LEVERAGE, and the funding card is at least 2.2 times this."
+      },
+      "LEVERAGE": {
+        "type": "integer",
+        "minimum": 1,
+        "maximum": 5,
+        "default": 2,
+        "description": "Whole-number leverage on both sides. Both sides are closed once the price has moved 1/(2 x this) from where the hedge opened, which takes half of one side's margin: 25% at 2, 10% at 5."
+      },
+      "ONDO_SIDE": {
+        "enum": [
+          "short",
+          "long"
+        ],
+        "default": "short",
+        "description": "Which way the Ondo side faces; Hyperliquid holds the other way."
+      },
+      "MAX_LOSS_PCT": {
+        "type": "number",
+        "minimum": 0.1,
+        "default": 3,
+        "description": "Close both sides once the two accounts together are worth this percent less than when it started: price result, funding and every fee counted."
+      },
+      "RUN_DAYS": {
+        "type": "number",
+        "minimum": 0.01,
+        "description": "Optional: close both sides after this many days. Without it the hedge is held until the loss limit or the owner ends it."
+      },
+      "LANGUAGE": {
+        "type": "string",
+        "enum": [
+          "en",
+          "ko",
+          "zh"
+        ],
+        "description": "The language this duty speaks for good: the language of the chat it is filed in (en, ko or zh). Unset, it speaks the owner's app language."
+      }
+    }
+  },
+  "status": {
+    "starting": "Setting up · next check {next}",
+    "funding": "Funding both venues · next check {next}",
+    "opening": "Opening the hedge · next check {next}",
+    "holding": "Hedged {size} {MARKET} · next check {next}",
+    "closing": "Closing both sides · next check {next}",
+    "unclear": "Checking the venues · next check {next}"
+  }
+}

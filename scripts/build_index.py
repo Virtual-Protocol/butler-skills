@@ -127,6 +127,7 @@ MAX_TRANSLATED_DESCRIPTION = 200
 
 LIVE_INDEX_URL = "https://virtual-protocol.github.io/butler-skills/index.json"
 LIVE_INDEX_ENV = "BUTLER_SKILLS_LIVE_INDEX_URL"
+MONOREPO_SLUG = "Virtual-Protocol/butler-skills"
 
 
 def load_registry(path: Path | None = None) -> list[dict]:
@@ -153,14 +154,34 @@ def load_skills_registry(path: Path | None = None) -> list[dict]:
     return rows
 
 
-def clone_entry(entry: dict, dest: Path, required_file: str) -> Path:
-    """Shallow-clone one registry entry at its ref, and return the directory
-    holding it: `dest` itself, or with a `path`, that folder of a clone kept
-    beside it (under `.repos/`, which no entry name can be).
+def _entry_origin(entry: dict) -> str:
+    if entry.get("repo"):
+        return f"{_short_repo(entry['repo'])} @ {entry.get('ref') or 'main'}"
+    return f"{MONOREPO_SLUG}:{entry.get('path') or entry.get('name')}"
 
-    The ref may be a branch or a tag; `--depth 1 --branch <ref>` resolves
-    either. What the build pins afterwards is the commit this produced, not
-    the ref, so a branch that moves changes the index on the next build."""
+
+def resolve_local_entry(entry: dict, dest_name: str, required_file: str) -> Path:
+    """Resolve a monorepo entry directly under REPO_ROOT without cloning."""
+    sub = entry.get("path")
+    if not isinstance(sub, str) or not sub:
+        raise SystemExit(f"{entry.get('name')}: local entry must set `path`")
+    repo_root = REPO_ROOT.resolve()
+    root = (REPO_ROOT / sub).resolve()
+    if root.name != dest_name or not root.is_relative_to(repo_root) or not root.is_dir():
+        raise SystemExit(f"{entry.get('name')}: path {sub!r} must be a folder in this repo named {dest_name!r}")
+    if not (root / required_file).exists():
+        raise SystemExit(f"{sub!r} has no {required_file}")
+    return root
+
+
+def clone_entry(entry: dict, dest: Path, required_file: str) -> Path:
+    """Resolve one registry entry to its directory on disk.
+
+    Monorepo entries (no `repo`, only `path`) resolve directly inside REPO_ROOT.
+    External entries (with `repo`) shallow-clone at `ref` into `dest` (or under
+    `.repos/` when `path` is also set)."""
+    if not entry.get("repo"):
+        return resolve_local_entry(entry, dest.name, required_file)
     repo, ref, sub = entry["repo"], entry.get("ref") or "main", entry.get("path")
     checkout = dest.parent / ".repos" / dest.name if sub else dest
     try:
@@ -226,17 +247,22 @@ def _short_repo(repo: str) -> str:
     return parts.path.strip("/")
 
 
-def source_block(template_dir: Path, entry: dict) -> dict:
+def source_block(template_dir: Path, entry: dict, *, include_path: bool = True) -> dict:
     """The `source` block: the repo and ref the registry records for this
-    entry, plus the commit that ref resolved to in the checkout this build
-    cloned. The ref may be a branch, so the commit is the only part of this
-    block that identifies exact bytes."""
-    block = {
-        "repo": _short_repo(entry["repo"]),
-        "ref": entry.get("ref") or "main",
-        "commit": resolved_commit(template_dir),
-    }
-    if entry.get("path"):
+    entry, plus the commit that ref resolved to for this build."""
+    if entry.get("repo"):
+        block = {
+            "repo": _short_repo(entry["repo"]),
+            "ref": entry.get("ref") or "main",
+            "commit": resolved_commit(template_dir),
+        }
+    else:
+        block = {
+            "repo": MONOREPO_SLUG,
+            "ref": entry.get("ref") or "main",
+            "commit": resolved_commit(REPO_ROOT),
+        }
+    if include_path and entry.get("path"):
         block["path"] = entry["path"]
     return block
 
@@ -400,7 +426,7 @@ def validate_skills(cloned: list[tuple[dict, Path]]) -> None:
             skill_dir, reserved, json_mode=True, standalone=False, expected_kind="skill"
         )
         if not ok:
-            report.append(f"skill {entry['name']} ({entry['repo']} @ {entry.get('ref') or 'main'}) does not validate:")
+            report.append(f"skill {entry['name']} ({_entry_origin(entry)}) does not validate:")
             report.extend(f"  ERROR {e}" for e in result["errors"])
     if report:
         raise SystemExit(
@@ -457,7 +483,7 @@ def collect_skill(skill_dir: Path, entry: dict) -> dict:
         # The copy-trading contract, verbatim: the platform treats a listed version that has it as
         # copyable and reads its markets, commands and minimum from this row.
         row["copy"] = json.loads(json.dumps(butler["copy"]))
-    row["source"] = source_block(skill_dir, entry)
+    row["source"] = source_block(skill_dir, entry, include_path=False)
     row["files"] = files
     return row
 
@@ -506,15 +532,47 @@ def skill_tombstone_entries(specs: set[str]) -> list[dict]:
     return rows
 
 
+def read_git_dist_index(ref: str = "origin/dist:index.json") -> dict | None:
+    """Read a previously published index.json from a git ref (e.g. origin/dist:index.json)."""
+    try:
+        out = subprocess.run(
+            ["git", "-C", str(REPO_ROOT), "show", ref],
+            capture_output=True, text=True, check=True, timeout=30,
+        )
+        data = json.loads(out.stdout)
+    except (OSError, subprocess.CalledProcessError, subprocess.TimeoutExpired, ValueError):
+        return None
+    return data if isinstance(data, dict) else None
+
+
 def live_index_url(flag: str | None) -> str:
     return flag or os.environ.get(LIVE_INDEX_ENV) or LIVE_INDEX_URL
 
 
-def fetch_live_index(url: str, required: bool = False) -> dict | None:
-    """The index Pages serves right now, or None (with a warning) when it cannot be
-    read — a first publish, an outage, or no network must not block a build. With
-    `required` (a copyable skill is in the build) it must be read: copiers run that
-    code, so a re-pointed tag may never slip through unchecked."""
+def fetch_live_index(url: str, required: bool = False, *, allow_git_dist: bool = False) -> dict | None:
+    """The previously published index (from the `dist` git branch when available,
+    or `--live-index` / HTTP fallback), or None with a warning when unreachable.
+    With `required` (a copyable skill is in the build) it must be read."""
+    if url.startswith("git:"):
+        git_ref = url[len("git:"):]
+        data = read_git_dist_index(git_ref)
+        if data is not None:
+            return data
+        problem = f"could not read the live index from git ref {git_ref!r}"
+        if required:
+            raise SystemExit(
+                f"{problem}: a skill with metadata.butler.copy is in this build, and its immutability "
+                "check cannot be skipped — fetch the dist branch or pass --live-index"
+            )
+        print(f"WARN  {problem}; skipping the skill immutability check")
+        return None
+
+    if allow_git_dist:
+        for git_ref in ("origin/dist:index.json", "dist:index.json"):
+            data = read_git_dist_index(git_ref)
+            if data is not None:
+                return data
+
     problem = None
     try:
         with urllib.request.urlopen(url, timeout=30) as resp:
@@ -613,6 +671,11 @@ def check_skill_immutability(rows: list[dict], live: dict | None) -> None:
 def write_skill_dist_files(skill_dir: Path, row: dict, dist_root: Path, dry_run: bool) -> None:
     version_dir = dist_root / "skills" / row["name"] / row["version"]
     paths = [f["path"] for f in row["files"]]
+    # Publish portfolio.icon alongside the skill version on dist/ so private-repo
+    # catalog proxies can serve venue logos without adding the image to row["files"].
+    icon = (row.get("portfolio") or {}).get("icon")
+    if isinstance(icon, str) and icon not in paths and (skill_dir / icon).is_file():
+        paths.append(icon)
     if version_dir.exists():
         for rel in paths:
             dst = version_dir / rel
@@ -733,7 +796,9 @@ def main() -> int:
             row = collect_skill(d, entry)
             ref = f"{row['name']}@{row['version']}"
             if ref in seen_skills:
-                raise SystemExit(f"two skills resolve to the same {ref} — {entry['repo']} and {seen_skills[ref]['repo']}")
+                raise SystemExit(
+                    f"two skills resolve to the same {ref} — {_entry_origin(entry)} and {_entry_origin(seen_skills[ref])}"
+                )
             seen_skills[ref] = entry
             if ref in skill_yanked:
                 print(f"WARN  {ref} is listed in skills.json but yanked in yanked.json — publishing only its tombstone")
@@ -743,14 +808,19 @@ def main() -> int:
         skill_tombstones = skill_tombstone_entries(skill_yanked)
         if skill_rows:
             rows = [row for row, _ in skill_rows]
-            live = fetch_live_index(live_index_url(args.live_index), required=any("copy" in r for r in rows))
+            explicit_live = args.live_index is not None or bool(os.environ.get(LIVE_INDEX_ENV))
+            live = fetch_live_index(
+                live_index_url(args.live_index),
+                required=any("copy" in r for r in rows),
+                allow_git_dist=not explicit_live,
+            )
             check_skill_immutability(rows, live)
             announce_copy_callouts(copy_callouts(rows, live))
 
         shipped = skill_templates(skill_rows, skill_registry)
         for entry in registry:
             if entry["name"] in shipped:
-                print(f"SKIP  {entry['name']}: {_short_repo(shipped[entry['name']][0]['repo'])} ships it as a skill template, published instead")
+                print(f"SKIP  {entry['name']}: {_entry_origin(shipped[entry['name']][0])} ships it as a skill template, published instead")
         cloned = fetch_templates(Path(tmp), [e for e in registry if e["name"] not in shipped])
         sources = [(entry, d, None) for entry, d in cloned] + list(shipped.values())
 
@@ -759,7 +829,9 @@ def main() -> int:
             collected = collect_template(d, entry, version)
             ref = f"{collected['name']}@{collected['version']}"
             if ref in seen_refs:
-                raise SystemExit(f"two templates resolve to the same {ref} — {entry['repo']} and {seen_refs[ref]['repo']}")
+                raise SystemExit(
+                    f"two templates resolve to the same {ref} — {_entry_origin(entry)} and {_entry_origin(seen_refs[ref])}"
+                )
             seen_refs[ref] = entry
             entries.append(with_description_i18n(collected, translations))
         entries.sort(key=lambda r: r["name"])

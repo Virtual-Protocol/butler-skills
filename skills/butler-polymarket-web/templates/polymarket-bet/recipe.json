@@ -1,0 +1,119 @@
+{
+  "id": "polymarket-bet",
+  "description": "Bet on one Polymarket outcome, or on each round of a crypto Up or Down series, from the duty's own wallet: set up, fund once, then up to BETS market buys of the owner's size.",
+  "keywords": [
+    "polymarket",
+    "polymarket bet",
+    "prediction market",
+    "bet on",
+    "buy yes",
+    "buy no",
+    "odds",
+    "repeat bet",
+    "bitcoin up or down",
+    "btc every 15 minutes",
+    "every round"
+  ],
+  "triggers": [
+    "timer"
+  ],
+  "keys": [
+    "polymarket-setup:<duty>",
+    "polymarket-deposit:<duty>",
+    "polymarket-bet:<duty>:<n>"
+  ],
+  "params": {
+    "type": "object",
+    "additionalProperties": false,
+    "required": [
+      "PM_SCRIPTS",
+      "OUTCOME",
+      "USD"
+    ],
+    "properties": {
+      "PM_SCRIPTS": {
+        "type": "string",
+        "minLength": 1,
+        "description": "Full path of the butler-polymarket-web skill's scripts folder: what echo \"${BEVO_SKILLS_DIR:-$HOME/skills}/butler-polymarket-web/scripts\" prints in the chat that files the duty."
+      },
+      "MARKET": {
+        "type": "string",
+        "minLength": 1,
+        "description": "The market's slug, as markets.mjs prints it. Set MARKET or SERIES, not both."
+      },
+      "SERIES": {
+        "type": "string",
+        "enum": [
+          "btc-updown-5m",
+          "btc-updown-15m",
+          "btc-updown-1h",
+          "eth-updown-5m",
+          "eth-updown-15m",
+          "eth-updown-1h",
+          "sol-updown-5m",
+          "sol-updown-15m",
+          "sol-updown-1h",
+          "xrp-updown-5m",
+          "xrp-updown-15m",
+          "xrp-updown-1h"
+        ],
+        "description": "Instead of MARKET: a crypto Up or Down series. Each check bets the round open now (its slug is the series and the round's start), at most once per round and only in the round's first half; OUTCOME is Up or Down. File it with a timer of at most a third of the round (every minute for 5m)."
+      },
+      "OUTCOME": {
+        "type": "string",
+        "minLength": 1,
+        "description": "The outcome name to buy, as markets.mjs prints it (Yes, No, a team; Up or Down for a SERIES)."
+      },
+      "USD": {
+        "type": "number",
+        "minimum": 1,
+        "description": "The owner's dollars in each bet."
+      },
+      "MAX_PRICE": {
+        "type": "number",
+        "minimum": 0.001,
+        "maximum": 0.999,
+        "description": "Optional: the most to pay per share (0.6 = 60 cents). A tick above it buys nothing and tries again later."
+      },
+      "BETS": {
+        "type": "integer",
+        "minimum": 1,
+        "default": 1,
+        "description": "How many bets in all, one per check (with SERIES, one per round)."
+      },
+      "DEPOSIT_USD": {
+        "type": "number",
+        "minimum": 3,
+        "description": "Optional: what to move into Polymarket, once; USD x BETS (at least 3) by default. The funding card is at least this."
+      }
+    }
+  },
+  "status": {
+    "starting": "Setting up Polymarket · next check {next}",
+    "approval": "Awaits your approval · check {next}",
+    "funding": "Funding Polymarket · next check {next}",
+    "waiting_price": "Price above your limit · next check {next}",
+    "betting": "Bet {done} of {BETS} placed · check {next}",
+    "unclear": "Checking Polymarket · next check {next}",
+    "waiting_round": "Bet {done} of {BETS} placed · round {next}"
+  },
+  "notes": {
+    "main_wallet": "Betting from your main wallet's Polymarket account",
+    "deposited": {
+      "text": "Sent ${amount} USDC to Polymarket · lands in about 2 min",
+      "kind": "progress"
+    },
+    "placed": {
+      "text": "Bet {n}: {shares} shares of {OUTCOME} at {price} for ${cost}",
+      "push": "Polymarket bet placed",
+      "kind": "progress"
+    },
+    "finished": "All {BETS} bet(s) placed · delete this duty to withdraw",
+    "finished_main": "All {BETS} bet(s) placed · the shares stay in your Polymarket account",
+    "blocked": "Polymarket isn't available in your country · nothing was bet",
+    "closed": "The market stopped taking bets · {why}",
+    "short": "Polymarket has ${cash}; a bet needs ${need}",
+    "bad_settings": "Can't run: {why}",
+    "declined": "You declined the Polymarket setup card · nothing was bet"
+  }
+}
