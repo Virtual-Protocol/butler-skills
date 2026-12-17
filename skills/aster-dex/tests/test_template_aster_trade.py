@@ -232,7 +232,7 @@ class AsterTradeTest(unittest.TestCase):
         self.assertEqual(commands(ondo, "close"), [])  # Aster's own target closed it
         name, values = fake.dones[-1]
         self.assertEqual((name, values["trades"]), ("closed", 1))
-        self.assertAlmostEqual(values["pnl"], 1.2, places=2)  # the target at 102.5, crossed at 103
+        self.assertEqual(values["pnl"], "+$1.20")  # the target at 102.5, crossed at 103
         self.assertEqual(fake.fails, [])
 
     def test_setup_and_the_open_run_before_any_tick(self):
@@ -272,7 +272,7 @@ class AsterTradeTest(unittest.TestCase):
         name, values = fake.dones[-1]
         self.assertEqual((name, values["trades"]), ("closed", 2))
         # Aster's target closes each at the next mark, 103: +1.2 apiece, and the second is not counted twice.
-        self.assertEqual((round(values["pnl"], 2), round(values["total"], 2)), (1.2, 2.4))
+        self.assertEqual((values["pnl"], values["total"]), ("+$1.20", "+$2.40"))
 
     def test_an_unclear_open_that_landed_is_taken_from_order_by_key_not_sent_again(self):
         ondo = Aster()
@@ -359,6 +359,22 @@ class AsterTradeTest(unittest.TestCase):
         named = set(RECIPE["notes"]) | set(RECIPE["status"])
         self.assertEqual(sorted(used - named), [])
         self.assertEqual(sorted(set(RECIPE["params"]["properties"]) - set(re.findall(r'PARAMS\.get\("(\w+)"\)', code))), [])
+
+    def test_the_wording_fits_the_platforms_setting(self):
+        for key in ("status", "notes"):
+            self.assertLessEqual(len(json.dumps(RECIPE[key], separators=(",", ":"), ensure_ascii=False)), 1024, key)
+
+    def test_a_loss_puts_the_sign_before_the_dollar(self):
+        signed = {}
+        code = DUTY.read_text()
+        start = code.index("def signed(")
+        exec(code[start:code.index("\n\n\n", start)], signed)  # noqa: S102 - our own source
+        self.assertEqual([signed["signed"](v) for v in (-0.01, 0.0, 1234.5)], ["-$0.01", "+$0.00", "+$1,234.50"])
+
+    def test_the_program_names_the_copy_entry_whole(self):
+        line = next(l for l in (ROOT / "SKILL.md").read_text().splitlines() if l.startswith("metadata:"))
+        entry = json.loads(line[len("metadata:"):])["butler"]["copy"]["entry"]
+        self.assertIn('"aster-dex/%s"' % entry, DUTY.read_text())
 
 
 if __name__ == "__main__":

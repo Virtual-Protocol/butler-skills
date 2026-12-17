@@ -1,5 +1,20 @@
 # Changelog
 
+## 2.4.0
+
+- **A chat deposit shows as a live activity.** A deposit took about 4 minutes from approval to done
+  (4.97716 USDC, 2026-12-17), so `deposit` now goes through the new `scripts/deposit.py`. It files the
+  same `acp site variational deposit` card and prints what `acp` prints. Right after `acp` prints the
+  card's `approvalId`, it starts one live card linked to that approval (one stage: the deposit into
+  Variational) and, when `acp` ends, prints one more JSON line with `liveActivity.activityId` and
+  `data.next`. With no helper, a failing helper, the server flag off, or in a duty, the output is
+  unchanged. A withdrawal gets no card: it took 57 s.
+- **New read-only `deposit.py --check`.** Run only by the live card's watcher. It makes one
+  `acp site status <KEY>:deposit` read per tick and prints the stage updates: `running` is active,
+  `done` is done with received = amount less the card's fee, `not_done` and `rejected` fail with the
+  money still in Butler's wallet, `unknown` and a failed run fail as in transit. It never files a card.
+- SKILL.md step 3 files the deposit through the script; step 4: do the follow_up line ending `data.next`.
+
 ## 2.3.6
 
 - Butler never names Variational's own top leverage. No read gives one, so Butler had made one

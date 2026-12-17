@@ -1,7 +1,7 @@
 ---
 name: variational
 description: "Look up or trade on Variational Omni from Butler's wallet: balance, positions, orders (read live), deposit, open, close, limit, TP/SL, cancel, withdraw, each a card. Duties use their own wallet."
-version: 2.3.6
+version: 2.4.0
 metadata: {"butler":{"moneyMoving":true,"keywords":["variational","variational omni","omni.variational.io","trade on variational","long on variational","short on variational","variational position","close my variational","variational balance","variational account","variational orders","deposit to variational","withdraw from variational","variational limit order","variational take profit","variational stop loss","cancel variational order","variational points","variational airdrop","$VAR airdrop","variational next drop","variational duty"],"templates":["variational-open"],"venue":{"id":"variational","precheck":["python3","scripts/venue.py","precheck"],"withdraw":["python3","scripts/venue.py","withdraw"]},"requires":{"bins":["acp","bevo-read","python3"]}}}
 ---
 
@@ -81,8 +81,7 @@ not say is on Variational. Every Variational act and read is `acp site variation
    side and size. Quote those figures only from that line; another size gets none.
 
    For resting orders, and those that filled or were cancelled in the last day:
-   `acp site variational orders`. Never give a read a key in chat: a repeat key returns
-   the old result. Relay what it says in plain
+   `acp site variational orders`. Relay what it says in plain
    words (`references/account.md`). "Butler's wallet has no Variational account yet":
    say so, and that a deposit or an open starts with a sign-up card. A read is slow:
    run it once per errand, never in a loop. `not_done` or `unknown`: say you
@@ -129,19 +128,20 @@ not say is on Variational. Every Variational act and read is `acp site variation
    acp site variational limit --market <SYMBOL> --side <SIDE> --usd <USD> --price <PRICE> --leverage <N> --idempotency-key <KEY>:limit
    acp site variational tpsl --market <SYMBOL> --tp <PRICE> --sl <PRICE> --idempotency-key <KEY>:tpsl
    acp site variational cancel --market <SYMBOL> --idempotency-key <KEY>:cancel
-   acp site variational deposit --amount <USDC> --fee <FEE> --idempotency-key <KEY>:deposit
+   python3 "$HOME/skills/variational/scripts/deposit.py" --amount <USDC> --fee <FEE> --idempotency-key <KEY>:deposit
    acp site variational withdraw --amount <USDC> --fee <FEE> --idempotency-key <KEY>:withdraw
    ```
 
    `<FEE>` is this errand's `Transfer fee` from step 1, as it was read (`0.1`). The card
-   shows it, and the run never lets Variational take more.
+   shows it, and the run never lets Variational take more. Deposit only via `deposit.py`.
 
    `<SYMBOL>` is what your owner named (`ETH`, `SOL`, `XAUS`, `AAPL`). `<SIDE>` is `long`
    or `short`. An open or limit sized in coins takes `--size <COINS>` instead of `--usd`;
    a part close adds `--percent <1-100>` or `--size <COINS>`. The reply is a card in this
-   chat: tell your owner what it does, and to approve it in the app.
+   chat (§ Say to the owner).
 
 4. [FIXED] Follow it; never file it again to find out: `acp site status <KEY>:<STEP>`.
+   A deposit's `liveActivity` line: do the follow_up line ending `data.next`.
    - `done` - relay the summary and facts as written. A limit or TP/SL is "placed", not
      filled.
    - `running` - approved and running. A withdrawal stays here until the USDC lands in
@@ -182,8 +182,8 @@ a size). `SITE_*` codes come with their own message: relay it.
 - **Sizes:** Variational's own minimum (the read's `Market` line, per market and side, not
   Hyperliquid's $15) and maximum order size.
 - **Margin:** cross unless they ask for isolated, and a position keeps its mode.
-- **Money moves:** a deposit is USDC from Butler's wallet on Arbitrum. A withdrawal goes
-  back to Butler's wallet only.
+- **Money moves:** a deposit is USDC from Butler's wallet on Arbitrum; a withdrawal goes
+  back to it only.
 
 ## Say to the owner
 

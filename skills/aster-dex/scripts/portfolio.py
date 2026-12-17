@@ -61,6 +61,11 @@ def _unit(market):
     return (aster._coin(market) or "units")[:20]
 
 
+def _price(value):
+    """Five figures: a price to read, whatever the market's scale."""
+    return round(value, max(0, 4 - value.adjusted())) if value else value
+
+
 def _position(p, stops):
     row = aster._position_row(p, stops)
     side = str(p.get("positionSide") or "BOTH").upper()
@@ -69,8 +74,8 @@ def _position(p, stops):
     notional = _num(p.get("notional"))
     details = [("Leverage", row["leverage"]), ("Margin mode", row["marginMode"]),
                ("Margin (USD)", aster._text(aster.D(row["marginUsd"]))),
-               ("Size (USD)", None if notional is None else aster._text(aster.D(abs(notional)))),
-               ("Liquidation price", None if liquidation is None else aster._text(aster.D(liquidation))),
+               ("Size (USD)", None if notional is None else aster._text(round(aster.D(abs(notional)), 2))),
+               ("Liquidation price", None if liquidation is None else aster._text(_price(aster.D(liquidation)))),
                ("Stop loss", row.get("stopLoss")), ("Take profit", row.get("takeProfit"))]
     return {"id": str(key)[:120], "market": str(p["symbol"])[:120], "outcome": None, "side": row["side"],
             "size": abs(_num(p.get("positionAmt")) or 0), "unit": _unit(p["symbol"]),
@@ -188,13 +193,28 @@ def read(address, what=None, fetch=None):
             data = {"valueUsd": whole["valueUsd"], "availableUsd": whole["availableUsd"]}
         else:
             account = get_account(fetch) if what is None else {}
-            whole = to_portfolio(address, account, get_positions(fetch), get_open_orders(fetch))
+            rows = account, get_positions(fetch), get_open_orders(fetch)
+            whole = to_portfolio(address, *rows)
             data = whole if what is None else {what: whole[what]}
     except Failure as e:
-        if e.code == "NOT_DEPOSITED":
+        if e.code != "NOT_DEPOSITED":
+            raise
+        # `not_used` says empty to a close-out, so a first deposit still landing is never that.
+        close_out = _close_out(address, None) if what is None else None
+        if not close_out or not close_out["inTransitUsd"]:
             return {"ok": True, "status": "not_used"}
-        raise
-    return {"ok": True, "status": "done", "data": data}
+        return {"ok": True, "status": "done", "data": to_portfolio(address, {}, [], []), "closeOut": close_out}
+    close_out = _close_out(address, rows) if what is None else None
+    return {"ok": True, "status": "done", "data": data, **({"closeOut": close_out} if close_out else {})}
+
+
+def _close_out(address, rows):
+    """venue.py's close-out view, or None: the holdings just read still stand without it."""
+    import venue
+    try:
+        return venue.close_out(address, rows)
+    except Exception:
+        return None
 
 
 def _args(argv):

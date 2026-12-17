@@ -6,7 +6,7 @@ cash-secured puts on [Rysk](https://app.rysk.finance) V12 on HyperEVM, settled p
 Platforms sync. This README is for the people maintaining the repo. A butler receives `SKILL.md`,
 `references/**/*.md` and `scripts/**/*.py`.
 
-- **Version:** 0.1.0 (`SKILL.md`). What changed in each release: `CHANGELOG.md`.
+- **Version:** 0.1.1 (`SKILL.md`). What changed in each release: `CHANGELOG.md`.
 - **Registry name:** `rysk-finance`. Not listed in the hub's `skills.json` yet.
 - **Split from** `options-trading` 2.18.4, which served Derive, Paradex and Rysk from one skill
   through Butler's server (`acp options`). This skill uses no `acp options` command and no
@@ -23,7 +23,7 @@ itself. **Butler's server holds no Rysk code on this path.** The rails it uses a
 | `acp trade` | deposit (Base to the HyperEVM account) and withdraw (back to Base) |
 | `bevo-wallet sign-typed-data` | from chat, the sale's one card: Rysk's `Confirmation` with `--smart-account`; in a duty, the `Confirmation` with `--smart-account --auto-execute`, nothing signed before it |
 | `bevo-wallet send-transaction` | the USDC allowance to Rysk's margin pool, sent from the HyperEVM account |
-| `bevo-wallet signer` | a duty: whether the owner set every signature to ask first |
+| `bevo-wallet signer` | a duty: which wallet signs there, and whether the owner set every signature to ask first |
 
 No venue credential: Rysk's reads are public and its sales are signed by the wallet. The skill
 declares `acp`, as `derive-xyz` and `aster-dex` do, for the moves.
@@ -129,7 +129,8 @@ and no server row or route is touched.
   a put is already in Rysk's margin pool and is never counted again. Nothing moves out of the
   account except the owner's own `withdraw`.
 - **Other wallets.** In a chat every card is the main wallet's, so `--wallet` is refused for
-  anything but `account` unless `--auto-execute` runs it in that wallet's own duty. The old rail
+  anything but `account`. In a duty the skill acts only as the duty's own wallet, the one Butler's server
+  says signs there (`bevo-wallet signer`): a duty on the main wallet is refused. The old rail
   had no Rysk account for a Butler wallet, so no old duty wallet holds Rysk money; if one ever does, it settles back into that wallet at expiry and
   its own withdraw-all sweeps it: never written off.
 - **Old duties** (`references/duty.md` § Old options duties): `options-lifecycle` and
@@ -201,7 +202,7 @@ python3 scripts/portfolio.py --address <wallet>
 
 ## Secret scan
 
-Every commit runs `.githooks/secret-scan.sh` (enable it once with `git config core.hooksPath .githooks`; needs `brew install gitleaks`), and CI runs the same check on every push and PR. It blocks credential files, provider tokens, wallet private keys for any chain and seed phrases. What it checks: `.githooks/secret-scan.sh` and `.gitleaks.toml`.
+This skill is covered by the repository-wide secret scan: see the root `README.md` § Secret scan.
 
 ## Layout
 

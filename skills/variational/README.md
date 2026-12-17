@@ -24,7 +24,7 @@ One Butler skill, published by the
 One duty template, `templates/variational-open/`: a duty that opens one position from its own
 wallet and holds it (`recipe.json`, `duty.py`, `README.md`). Its tests are in `tests/`.
 
-One helper script, `scripts/venue.py` (Python standard library): it empties a duty's own Variational account when the duty is deleted. Every other step is a command the Butler sandbox already has.
+Two helper scripts, Python standard library only. `scripts/venue.py` empties a duty's own Variational account when the duty is deleted. `scripts/deposit.py` files a chat deposit's card and, when the Butler has `bevo-activity`, starts a live card for it; its `--check` is the card's read-only check. Every other step is a command the Butler sandbox already has.
 
 Validate locally:
 

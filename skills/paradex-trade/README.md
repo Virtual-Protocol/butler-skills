@@ -6,7 +6,7 @@ call or a put, close early, rest an order at the owner's price, RFQ, deposit, ch
 withdraw), and duties that watch them. This README is for the people maintaining the repo.
 A butler receives `SKILL.md`, `references/**/*.md`, `scripts/**/*.py` and `scripts/**/*.mjs`.
 
-- **Version:** 0.1.0 (`SKILL.md`). What changed: `CHANGELOG.md`.
+- **Version:** 0.1.1 (`SKILL.md`). What changed: `CHANGELOG.md`.
 - **Registry name:** `paradex-trade`. Not listed in the hub's `skills.json` yet.
 - **Split from** `options-trading` 2.18.4, whose Paradex half ran on Butler's server
   (Butler's built-in options commands). This skill uses none of them and no `/options/*`
@@ -24,6 +24,7 @@ The rails it uses are generic:
 | `acp wallet sign-message` | the owner's Paradex sign-ins (onboarding, its JWT, registering the key, turning RFQ on) |
 | `acp wallet sign-starknet-invoke` | every withdrawal: the Starknet transaction's fields, whose hash the server computes and signs |
 | `bevo-wallet sign-typed-data` | the owner's approval card for every trade and cancel (`VenueAction`) |
+| `bevo-wallet signer` | a duty: which wallet signs there. It acts only as its own; one on the main wallet is refused |
 | `bevo-wallet send-transaction` | a deposit from a Butler wallet other than the main one (a duty's own): the plain transfer to Layerswap's deposit address |
 | `acp trade` | a deposit from the main wallet, gathered from every chain and paid to Layerswap's deposit address; a duty wallet's own cash brought together at its own address |
 | The Butler's vault (`BEVO_SIGNER`'s `getSecret` / `updateSecret`) | the trading key: `paradex.<wallet>` |
@@ -192,7 +193,7 @@ with `DEV_SIGNER_VAULT`); `PARADEX_TRADE_HOME` moves the state folder.
 
 ## Secret scan
 
-Every commit runs `.githooks/secret-scan.sh` (enable it once with `git config core.hooksPath .githooks`; needs `brew install gitleaks`), and CI runs the same check on every push and PR. It blocks credential files, provider tokens, wallet private keys for any chain and seed phrases. What it checks: `.githooks/secret-scan.sh` and `.gitleaks.toml`.
+This skill is covered by the repository-wide secret scan: see the root `README.md` § Secret scan.
 
 ## Layout
 

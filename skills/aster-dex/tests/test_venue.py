@@ -6,6 +6,7 @@ import os
 import pathlib
 import sys
 import unittest
+from unittest import mock
 
 HERE = pathlib.Path(__file__).resolve().parent
 sys.dont_write_bytecode = True
@@ -81,11 +82,12 @@ class PrecheckTest(VenueTest):
         self.assertEqual(set(got), {"venue", "readable", "reason", "freeUsd", "inTransitUsd", "positions", "orders"})
         self.assertEqual((got["readable"], got["reason"], got["freeUsd"], got["inTransitUsd"]), (True, None, 250.346, 0))
         self.assertEqual(got["positions"], [{"key": "BTCUSDT", "title": "BTCUSDT long 0.005", "valueUsd": 110.0,
-                                             "closable": True}])
+                                             "closable": True, "size": 0.005, "entryPrice": 98000.0,
+                                             "fairPrice": 100000.0, "fairSource": "mark"}])
         self.assertEqual(got["orders"], [{"key": "11", "title": "limit buy 0.002 BTCUSDT at 90000", "reservedUsd": None},
                                          {"key": "12", "title": "stop loss sell whole position BTCUSDT at 110000",
                                           "reservedUsd": None}])
-        self.assertEqual({m for m, _ in self.paths()}, {"GET"})
+        self.assertEqual({p for m, p in self.paths() if m != "GET"}, {"/fapi/v3/aster/deposit-withdraw-history"})
         self.assertTrue(all(t <= venue.portfolio.TIMEOUT for *_, t in self.fake.calls))
         self.assertEqual((self.butler.calls, [c for c, _ in self.vault.calls]), ([], ["read"]))
 
@@ -176,6 +178,51 @@ class WithdrawTest(VenueTest):
         self.assertEqual((self.fake.posts("/fapi/v3/order"), self.fake.orders), ([], []))
         self.assertEqual(self.fake.positions, [LONG])
         self.assertEqual([r["key"] for r in got["moved"]], ["cash"])
+
+    def test_a_close_is_priced_inside_aster_s_own_band_around_the_mark(self):
+        self.position()
+        pair = aster._pair("BTC")
+        for amt, up, down, side, price in (("0.005", "1.02", "0.98", "SELL", 98000), ("-0.005", "1.02", "0.98", "BUY", 102000),
+                                           ("0.005", "1.10", "0.90", "SELL", 95000)):
+            self.fake.calls.clear()
+            self.fake.positions = [dict(LONG, positionAmt=amt)]
+            self.fake.orders = []
+            with mock.patch.object(aster, "_pair", return_value={**pair, "up": up, "down": down}):
+                self.cli("withdraw", "--all")
+            sent = dict(self.fake.posts("/fapi/v3/order")[0][2])
+            self.assertEqual(sent["side"], side)
+            self.assertLess(abs(float(sent["price"]) - price), 200, (amt, up, sent["price"]))
+            if up == "1.02":
+                self.assertTrue(98000 <= float(sent["price"]) <= 102000, sent["price"])
+
+    def test_a_withdrawal_is_in_transit_until_aster_has_paid_it(self):
+        self.fake.cash("50")
+        self.cli("withdraw", "--all")
+        self.fake.cash("0")
+        row = {"id": "777", "type": "WITHDRAW", "asset": "USDT", "amount": "50", "chainId": 56}
+        for rows, moving in (([], 49.5), ([{**row, "state": "PROCESSING"}], 49.5), ([{**row, "state": "SUCCESS"}], 0)):
+            with mock.patch.object(venue, "_history", return_value=rows):
+                got = self.cli("precheck")[1]
+            self.assertTrue(got["readable"])
+            self.assertAlmostEqual(got["inTransitUsd"], moving, delta=0.5)
+            self.assertEqual(got["inTransitUsd"] == 0, moving == 0)
+
+    def test_a_move_only_aster_s_list_knows_of_counts(self):
+        rows = [{"id": "1", "type": "DEPOSIT", "asset": "USDT", "amount": "24", "state": "PENDING"},
+                {"id": "2", "type": "WITHDRAW", "asset": "USDT", "amount": "5", "state": "PROCESSING"},
+                {"id": "3", "type": "WITHDRAW", "asset": "USDT", "amount": "9", "state": "SUCCESS"}]
+        with mock.patch.object(venue, "_history", return_value=rows):
+            self.assertEqual(self.cli("precheck")[1]["inTransitUsd"], 29.0)
+
+    def test_a_withdrawal_aster_never_pays_is_unreadable_not_gone(self):
+        self.fake.cash("50")
+        self.cli("withdraw", "--all")
+        rows = aster._read_json(aster.WITHDRAWN_FILE)
+        aster._write_private(aster.WITHDRAWN_FILE, [{**r, "at": r["at"] - venue.LANDS_WITHIN_S - 5} for r in rows])
+        with mock.patch.object(venue, "_history", return_value=[]):
+            got = self.cli("precheck")[1]
+        self.assertFalse(got["readable"])
+        self.assertIn("has not been paid yet", got["reason"])
 
     def test_a_close_nobody_fills_is_kept(self):
         self.fake.cash("0")

@@ -641,6 +641,19 @@ WALLET = {"override": None}
 OWNER_TTL_SEC = 24 * 3600
 
 
+def duty_signer():
+    """In a duty's run, the wallet Butler's server signs with there: (its address, "duty" for the duty's own
+    or "main" for the owner's). None outside a duty. An answer that does not say stops the command, so
+    nothing acts on a guess."""
+    if not os.environ.get("BEVO_SERVICE_ID"):
+        return None
+    got = run_json(["bevo-wallet", "signer", "--json"], "bevo-wallet signer")
+    address, scope = str(got.get("signerWallet") or ""), got.get("walletScope")
+    if not ADDRESS.match(address) or scope not in ("duty", "main"):
+        raise Unreadable("Butler did not say which wallet this duty signs with; nothing was done")
+    return checksummed(address), scope
+
+
 def wallet_of_owner():
     """The owner's own EVM wallet, the one Paradex knows them by, or --wallet's."""
     if WALLET["override"]:

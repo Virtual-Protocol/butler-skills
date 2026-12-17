@@ -1,5 +1,13 @@
 # Changelog
 
+## 0.1.1
+
+- **In a duty, the skill asks Butler's server which wallet signs there** instead of trusting the `--wallet` the
+  duty's code names. `--wallet` and `--auto-execute` are no longer needed on `rysk.py`; a duty that still passes
+  them works as before when it names its own wallet, and is refused when it names another.
+- **A duty on the owner's main wallet is refused**, and so is one whose own wallet is missing: nothing is signed,
+  placed or moved. `account` still reads the main wallet unless `--wallet` names one. Chats are unchanged.
+
 ## 0.1.0
 
 The Rysk half of `options-trading` 2.18.4 as a skill of its own, built like `derive-xyz`, with
