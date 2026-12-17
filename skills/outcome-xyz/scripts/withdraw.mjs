@@ -14,7 +14,10 @@
 // same signature for the same key). Resume checks Hyperliquid's ledger for the
 // nonce first and never signs or sends again when the withdrawal is already there.
 
+import { fileURLToPath } from "node:url";
+import { runWithdrawCheck, startWithdrawActivity, START_TIMEOUT_MS } from "./lib/activity.mjs";
 import {
+  isPendingOwnerAction,
   assertKeyFresh,
   runScript,
   parseArgs,
@@ -52,8 +55,11 @@ const ARRIVES_IN_MINUTES = 5;
 const CONFIRM_WAIT_CAP_MS = 15_000;
 const POLL_MS = 3_000;
 const DUPLICATE_NONCE_RE = /duplicate nonce|nonce.*(already|used)|already used.*nonce/i;
+const SELF = fileURLToPath(import.meta.url);
+const WATCHING = "The withdrawal left Hyperliquid. The USDC is not on Arbitrum yet: it arrives in about 5 minutes.";
 
-runScript(async () => {
+if (process.argv.slice(2).includes("--check")) await runWithdrawCheck(process.argv.slice(2));
+else runScript(async () => {
   const args = parseArgs(process.argv.slice(2), { ...RESUME_FLAGS, amount: { type: "string" }, all: { type: "boolean" }, another: { type: "boolean" } });
   const signerMod = await loadSigner();
   const key = idempotencyKeyFrom(args, SCRIPT, { isDev: Boolean(signerMod.isDev) });
@@ -78,7 +84,7 @@ runScript(async () => {
     const hit = await ledgerHit(main, rec);
     if (hit) {
       clearPending(key);
-      return pendingResult(rec, main, true);
+      return withActivity(pendingResult(rec, main, true), key, rec, signer.walletScope);
     }
   } else {
     if (Boolean(args.amount) === args.all) {
@@ -121,6 +127,7 @@ runScript(async () => {
     try {
       trap.check();
     } catch (pending) {
+      rememberApproval(key, rec, pending);
       rethrowWithResume(pending, key);
     }
     throw withdrawFailure(err, key, rec);
@@ -128,8 +135,18 @@ runScript(async () => {
 
   const hlConfirmed = Boolean(await waitForLedger(main, rec));
   clearPending(key);
-  return pendingResult(rec, main, hlConfirmed);
+  return withActivity(pendingResult(rec, main, hlConfirmed), key, rec, signer.walletScope);
 });
+
+function withActivity(envelope, key, rec, walletScope) {
+  return startWithdrawActivity(envelope, { key, rec, walletScope, script: SELF, watching: WATCHING }, { timeoutMs: stepBudgetMs(START_TIMEOUT_MS) });
+}
+
+function rememberApproval(key, rec, pending) {
+  try {
+    if (isPendingOwnerAction(pending) && /^\d+$/.test(String(pending.approvalId ?? ""))) savePending(key, { ...rec, approvalId: pending.approvalId });
+  } catch {}
+}
 
 function pendingResult(rec, main, hlConfirmed) {
   return okEnvelope("withdraw_pending", {
