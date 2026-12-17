@@ -757,6 +757,18 @@ def _delete_key(key_id, token):
         pass
 
 
+def _mint_key(owner, token, timeout=20):
+    made = _http("POST", "/v1/api_keys", {"name": API_KEY_NAME, "scopes": TRANSFER_SCOPES}, token, timeout=timeout)
+    key = {"keyId": made["keyId"], "secret": made["secretKey"],
+           "scopes": [x for x in made.get("scopes") or TRANSFER_SCOPES if x in TRANSFER_SCOPES]}
+    try:
+        _save_session(owner, apiKey=key)
+    except Refused:
+        _delete_key(key["keyId"], token)
+        raise
+    return key
+
+
 def _ensure_api_key(owner, token):
     """One key per account, kept in the vault: it reads, trades, and moves USDC in and out of
     the account, so later actions need no new sign-in. Ondo sends a withdrawal only to an
@@ -772,19 +784,12 @@ def _ensure_api_key(owner, token):
     if not KEYS_PERSIST:
         return {"apiKeyScopes": (old or {}).get("scopes") or ([] if not old else ["trade"])}
     try:
-        made = _http("POST", "/v1/api_keys", {"name": API_KEY_NAME, "scopes": TRANSFER_SCOPES}, token)
-        key = {"keyId": made["keyId"], "secret": made["secretKey"],
-               "scopes": [x for x in made.get("scopes") or TRANSFER_SCOPES if x in TRANSFER_SCOPES]}
+        key = _mint_key(owner, token)
     except (ApiError, KeyError, TypeError, AttributeError) as e:
         if old:
             return {"apiKeyScopes": old.get("scopes") or ["trade"]}
         return {"apiKeyScopes": [], "note": f"Ondo gave no API key ({getattr(e, 'code', '') or 'no answer'}): when "
                                           "this session runs out in 24 hours, `login` is needed again"}
-    try:
-        _save_session(owner, apiKey=key)
-    except Refused:
-        _delete_key(key["keyId"], token)
-        raise
     try:
         others = [k.get("keyId") for k in _http("GET", "/v1/api_keys", token=token) or []
                   if k.get("name") == API_KEY_NAME and k.get("keyId") != key["keyId"]]
@@ -2600,6 +2605,7 @@ def wait_deposit(owner, amount, timeout, every=WAIT_EVERY_S, now=time.time, slee
 
 CHECK_HTTP_S = 10
 CHECK_VAULT_S = 15
+CHECK_MINT_BY_S = 15
 DEPOSIT_CREDIT_S = 600
 TX_RE = re.compile(r"0x[0-9a-fA-F]{64}")
 CARD_ENDED = ("rejected", "expired", "superseded")
@@ -2631,6 +2637,37 @@ def _check_key(owner):
     if not isinstance(key, dict) or not key.get("keyId") or not key.get("secret"):
         raise Refused("no API key is kept for this Ondo account, so nothing can be read")
     return key
+
+
+def _check_heal(owner, dead, refused, started):
+    if IN_DUTY or not KEYS_PERSIST:
+        raise refused
+    _SESSIONS.pop(owner, None)
+    s = _account_signed_in(owner)
+    now = s.get("apiKey")
+    if isinstance(now, dict) and now.get("keyId") and now.get("secret"):
+        if now["keyId"] != dead.get("keyId"):
+            return now
+    else:
+        raise refused
+    if not (s.get("token") and s.get("expirationSecs", 0) - time.time() > RENEW_BEFORE):
+        raise refused
+    if time.monotonic() - started > CHECK_MINT_BY_S:
+        raise refused
+    try:
+        return _mint_key(owner, s["token"], timeout=CHECK_HTTP_S)
+    except (KeyError, TypeError, AttributeError):
+        raise refused
+
+
+def _check_read(owner, send, started):
+    key = _check_key(owner)
+    try:
+        return send(key)
+    except ApiError as e:
+        if e.code != "api_key_not_found":
+            raise
+        return send(_check_heal(owner, key, e, started))
 
 
 def _eth_tx(txid):
@@ -2686,6 +2723,7 @@ def deposit_picture(card, row, amount_text):
 
 
 def deposit_check(owner, amount, since):
+    started = time.monotonic()
     last = os.environ.get("BEVO_ACTIVITY_LAST") == "1"
     amount_text = _text(_positive(amount, "--amount"))
     since = float(D(since, "--since"))
@@ -2694,8 +2732,8 @@ def deposit_check(owner, amount, since):
         return deposit_picture(card, None, amount_text)
     usdc = D(amount_text)
     try:
-        key = _check_key(owner)
-        rows = _http("GET", "/v1/wallet/deposits", api_key=key, timeout=CHECK_HTTP_S) or []
+        rows = _check_read(owner, lambda k: _http("GET", "/v1/wallet/deposits", api_key=k, timeout=CHECK_HTTP_S),
+                           started) or []
     except (Refused, OSError):
         if not last:
             raise
@@ -3600,13 +3638,14 @@ def withdraw_picture(reply, amount_text):
 
 
 def withdraw_check(owner, key, amount):
+    started = time.monotonic()
     last = os.environ.get("BEVO_ACTIVITY_LAST") == "1"
     amount_text = _text(_positive(amount, "--amount"))
     client_id = _client_id(key)
     try:
-        api_key = _check_key(owner)
-        reply = _http("POST", "/v1/get_withdrawal_status", {"customer_withdrawal_id": client_id}, api_key=api_key,
-                      timeout=CHECK_HTTP_S)
+        reply = _check_read(owner, lambda k: _http("POST", "/v1/get_withdrawal_status",
+                                                   {"customer_withdrawal_id": client_id}, api_key=k,
+                                                   timeout=CHECK_HTTP_S), started)
         if not isinstance(reply, dict) or not (reply.get("withdrawal_id") or reply.get("withdrawal_status")):
             raise Refused("Ondo does not know this withdrawal yet")
     except (Refused, OSError):

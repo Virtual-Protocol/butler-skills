@@ -162,7 +162,7 @@ from the card's own state, then Ondo's credit) and prints one more JSON line, `l
 `next`; with that line the watcher is the one waiter, so `wait-deposit` is not run. `confirm` starts
 the withdrawal's card (one stage, Ondo paying out on Ethereum) only once `/v1/withdraw` took it. Each
 tick the watcher runs `deposit-check` or `withdraw-check`: one read on the kept API key, never a
-sign-in, a new key, a card or a write. With no helper, a failing helper, the flag off, or in a duty,
+sign-in or a card (only if Ondo says the key is gone and the session is live, it makes and saves one new key first, deleting no other). With no helper, a failing helper, the flag off, or in a duty,
 nothing changes.
 
 **A withdrawal is never sent twice.** `withdraw` refuses a new key while another withdrawal card for

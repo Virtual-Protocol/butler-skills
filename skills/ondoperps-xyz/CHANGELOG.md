@@ -9,7 +9,9 @@
   helper, a failing helper, the server flag off, or in a duty, the answers are unchanged.
 - **New read-only `deposit-check` and `withdraw-check`.** Run by the watcher only. Each makes one Ondo read on
   the kept API key (`deposits`, or the withdrawal's status by its key) and prints the stage updates. They never
-  sign in, make a key, file a card, write the vault or the transit record.
+  sign in, file a card or write the transit record. If Ondo says the kept key is gone (another Butler on the
+  same wallet made its own), the check makes one new key under a live session, saves it, deletes no other key
+  and reads again; with the session run out, the tick fails as before.
 - **One waiter.** SKILL.md step 3: with a `liveActivity` line from `deposit.py`, do its `next` and never run
   `wait-deposit`; without it, `wait-deposit` is unchanged. Step 9: do the follow_up line ending `next`.
 

@@ -2645,6 +2645,181 @@ class LiveActivityTest(OndoTest):
                                  write=printed.append)
         self.assertEqual(code, 1)
 
+    DEAD = "ondoKeyId_1"
+    MOVING = {"approvalStatus": "signed", "state": "manual"}
+
+    def kill_key(self, errors=None, on_dead=None):
+        fake, calls = self.fake, []
+
+        def http(method, path, body=None, token=None, **kw):
+            key = kw.get("api_key")
+            if key and key["keyId"] == self.DEAD and path in ("/v1/wallet/deposits", "/v1/get_withdrawal_status"):
+                fake.calls.append((method, path, body))
+                calls.append(path)
+                if on_dead:
+                    on_dead()
+                err = (errors or [self.ondo.ApiError("api_key_not_found", "no such key", 401)])[0]
+                raise err
+            return fake(method, path, body, token, **kw)
+        self.ondo._http = http
+        return calls
+
+    def heal_run(self, kind, last=False, errors=None, on_dead=None):
+        self.fake.deposit_rows = [self.row("confirmed")]
+        self.withdraw_reply("complete", TX)
+        calls = self.kill_key(errors, on_dead)
+        self.fresh_run()
+        env = {"BEVO_ACTIVITY_CARD": json.dumps({"approvalStatus": "confirmed"})}
+        if last:
+            env["BEVO_ACTIVITY_LAST"] = "1"
+        argv = (["deposit-check", "--owner", OWNER, "--amount", "50", "--since", str(self.since)]
+                if kind == "deposit" else
+                ["withdraw-check", "--owner", OWNER, "--key", "k:withdraw", "--amount", "50"])
+        printed = []
+        with mock.patch.dict(os.environ, env), contextlib.redirect_stderr(io.StringIO()):
+            code = self.ondo.cli(argv, write=printed.append)
+        return code, (json.loads(printed[-1]) if printed else None)
+
+    def paths(self):
+        return [c[1] for c in self.fake.calls]
+
+    def assert_healed(self, kind):
+        read = "/v1/wallet/deposits" if kind == "deposit" else "/v1/get_withdrawal_status"
+        self.assertEqual(self.paths(), [read, "/v1/api_keys", read])
+        self.assertEqual(self.vault.items[OWNER]["session"]["apiKey"]["keyId"], "ondoKeyId_2")
+        self.assertEqual(self.fake.deleted_keys, [])
+        self.assertEqual(self.butler.calls, [])
+
+    def test_h1_a_key_gone_at_ondo_is_replaced_once_by_the_deposit_check(self):
+        self.fake.key_scopes["ondoKeyId_other"] = ["trade"]
+        code, got = self.heal_run("deposit")
+        self.assertEqual(code, 0)
+        self.assertEqual(got["updates"][0], self.stage(0, "done"))
+        self.assert_healed("deposit")
+        self.assertIn("ondoKeyId_other", self.fake.key_scopes)
+        self.assertEqual(self.fake.auth.count("session"), 1)
+
+    def test_h1_a_key_gone_at_ondo_is_replaced_once_by_the_withdraw_check(self):
+        self.fake.key_scopes["ondoKeyId_other"] = ["trade"]
+        code, got = self.heal_run("withdraw")
+        self.assertEqual(code, 0)
+        self.assertTrue(got["final"])
+        self.assert_healed("withdraw")
+        self.assertIn("ondoKeyId_other", self.fake.key_scopes)
+
+    def test_h2_a_run_out_session_makes_no_key_and_asks_for_nothing(self):
+        for kind in ("deposit", "withdraw"):
+            with self.subTest(kind=kind):
+                self.lapse()
+                code, got = self.heal_run(kind)
+                self.assertEqual((code, got["ok"]), (1, False))
+                self.assertEqual(len(self.paths()), 1)
+                self.assertNotIn("set", self.vault_cmds)
+                self.assertEqual(self.butler.calls, [])
+        self.lapse()
+        self.assertEqual(self.heal_run("deposit", last=True),
+                         (0, {"ok": True, "updates": [self.stage(0, "done")], "final": False}))
+        self.lapse()
+        self.assertEqual(self.heal_run("withdraw", last=True), (0, {"ok": True, "updates": [], "final": False}))
+        self.assertEqual(self.fake.posts("/v1/api_keys"), [])
+
+    def test_h3_other_errors_never_make_a_key(self):
+        for code_word, status in (("unauthorized", 401), ("invalid_signature", 401), ("key_doesnt_have_scope", 403),
+                                  ("rate_limited", 429)):
+            for kind in ("deposit", "withdraw"):
+                with self.subTest(error=code_word, kind=kind):
+                    code, got = self.heal_run(kind, errors=[self.ondo.ApiError(code_word, "x", status)])
+                    self.assertEqual(code, 1)
+                    self.assertEqual(self.fake.posts("/v1/api_keys"), [])
+                    self.assertNotIn("set", self.vault_cmds)
+
+    def test_h4_the_last_tick_after_a_heal_sends_the_real_picture(self):
+        self.assertEqual(self.heal_run("deposit", last=True)[1]["final"], True)
+        self.assert_healed("deposit")
+        self.assertEqual(self.heal_run("withdraw", last=True)[1]["final"], True)
+
+    def test_h5_a_key_another_butler_already_saved_is_used_with_no_new_one(self):
+        def healed():
+            self.fake.key_scopes["ondoKeyId_9"] = ["trade", "transfer"]
+            self.vault.items[OWNER]["session"]["apiKey"] = {"keyId": "ondoKeyId_9", "secret": "s9",
+                                                            "scopes": ["trade", "transfer"]}
+        code, got = self.heal_run("deposit", on_dead=healed)
+        self.assertEqual(code, 0)
+        self.assertEqual(self.fake.posts("/v1/api_keys"), [])
+        self.assertEqual(self.paths(), ["/v1/wallet/deposits", "/v1/wallet/deposits"])
+        self.assertEqual(self.vault.items[OWNER]["session"]["apiKey"]["keyId"], "ondoKeyId_9")
+
+    def test_h6_a_vault_with_no_key_on_the_second_read_makes_none(self):
+        code, got = self.heal_run("deposit", on_dead=lambda: self.vault.items[OWNER]["session"].pop("apiKey"))
+        self.assertEqual((code, got["ok"]), (1, False))
+        self.assertEqual(self.fake.posts("/v1/api_keys"), [])
+
+    def test_h7_guards_stop_the_mint(self):
+        self.ondo.CHECK_MINT_BY_S = -1
+        try:
+            self.assertEqual(self.heal_run("deposit")[0], 1)
+        finally:
+            self.ondo.CHECK_MINT_BY_S = 15
+        self.assertEqual(self.fake.posts("/v1/api_keys"), [])
+        self.ondo.KEYS_PERSIST = False
+        try:
+            self.assertEqual(self.heal_run("deposit")[0], 1)
+        finally:
+            self.ondo.KEYS_PERSIST = True
+        self.assertEqual(self.fake.posts("/v1/api_keys"), [])
+        self.ondo.IN_DUTY = True
+        try:
+            self.assertEqual(self.heal_run("withdraw")[0], 1)
+        finally:
+            self.ondo.IN_DUTY = False
+        self.assertEqual(self.fake.posts("/v1/api_keys"), [])
+
+    def test_h8_a_second_not_found_mints_once_and_a_bad_mint_answer_is_a_refusal(self):
+        real = self.ondo._http
+
+        def always_dead(method, path, body=None, token=None, **kw):
+            if kw.get("api_key") and path == "/v1/wallet/deposits":
+                self.fake.calls.append((method, path, body))
+                raise self.ondo.ApiError("api_key_not_found", "no such key", 401)
+            return self.fake(method, path, body, token, **kw)
+        self.fake.deposit_rows = [self.row("confirmed")]
+        self.fresh_run()
+        self.ondo._http = always_dead
+        with mock.patch.dict(os.environ, {"BEVO_ACTIVITY_CARD": json.dumps({"approvalStatus": "confirmed"})}):
+            with self.assertRaises(self.ondo.ApiError):
+                self.ondo.deposit_check(OWNER, "50", self.since)
+        self.assertEqual(len(self.fake.posts("/v1/api_keys")), 1)
+
+        def bad_mint(method, path, body=None, token=None, **kw):
+            if path == "/v1/api_keys":
+                return {}
+            return always_dead(method, path, body, token, **kw) if kw.get("api_key") else self.fake(method, path, body, token, **kw)
+        self.fresh_run()
+        self.ondo._http = bad_mint
+        self.ondo._save_session(OWNER, apiKey={"keyId": self.DEAD, "secret": "s"})
+        self.ondo._SESSIONS.clear()
+        with mock.patch.dict(os.environ, {"BEVO_ACTIVITY_CARD": json.dumps({"approvalStatus": "confirmed"}),
+                                          "BEVO_ACTIVITY_LAST": "1"}):
+            self.assertEqual(self.ondo.deposit_check(OWNER, "50", self.since),
+                             {"updates": [self.stage(0, "done")], "final": False})
+        self.ondo._http = real
+
+    def test_h8_a_key_that_cannot_be_saved_is_deleted_and_the_check_fails(self):
+        real = self.ondo._vault
+
+        def failing(cmd, owner, *args, send=None):
+            if cmd == "set" and "apiKey" in (send or ""):
+                raise self.ondo.Refused("vault refused")
+            return real(cmd, owner, *args, send=send)
+        self.ondo._vault = failing
+        try:
+            code, got = self.heal_run("deposit")
+        finally:
+            self.ondo._vault = real
+        self.assertEqual((code, got["ok"]), (1, False))
+        self.assertEqual(self.fake.deleted_keys, ["ondoKeyId_2"])
+        self.assertEqual(len(self.fake.posts("/v1/api_keys")), 1)
+
     def test_the_withdraw_check_never_writes_signs_or_makes_a_key(self):
         self.withdraw_reply("complete", TX)
         before, sets = self.state_files(), list(self.vault.set_args)
