@@ -2,6 +2,7 @@
 
 ## 0.5.2
 
+- **A skipped copy says why in the copier's language.** `copy` answers a skip with `message`, one or two sentences in the owner's app language (English, Korean or Chinese): Ondo's smallest order and about how much money would follow the trade when the copy's share is too small, and a line of its own for every other reason the copier should hear. Sizing and the reasons themselves are unchanged.
 - A position Ondo gives a liquidation price of 0 (a 1x long the balance covers) now reads as having none: `liquidationPrice` is `null` with its `liquidationNote`, the portfolio leaves the row out, and a trade duty's open note drops the part instead of saying "liquidation $0".
 
 ## 0.5.1

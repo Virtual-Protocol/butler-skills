@@ -48,6 +48,7 @@ OPEN_BAND = Decimal("0.01")
 CLOSE_BANDS = (Decimal("0.01"), Decimal("0.02"), Decimal("0.03"), Decimal("0.05"), Decimal("0.08"), Decimal("0.12"))
 # What is kept back of the free margin, for Ondo's rounding of fees and margin.
 MARGIN_SLACK = Decimal("0.01")
+CENT = Decimal("0.01")
 KEY_RE = re.compile(r"^[A-Za-z0-9:_.-]{1,128}$")
 GRANT_KEY_NAME = "Butler copy read-only"
 GRANT_PURPOSE = "Ondo Perps sign-in, to make a read-only key for copy trading (it cannot trade, move or withdraw)"
@@ -202,8 +203,85 @@ def copy_setup(key, usd):
 
 # ---- copy: one copied order ---------------------------------------------------------
 
-def skipped(reason, why=None):
-    return {"status": "skipped", "reason": reason, **({"detail": str(why)[:200]} if why else {})}
+# Why a copied trade was skipped, as its copier reads it: the platform says which trade, then this, in the
+# owner's app language. Nothing here for `nothing_held`, which the copier is not told of.
+SKIP_WORDS = {
+    "share_small": {
+        "en": "Ondo's smallest {coin} order is {least} {coin}, and your copy's share is under that. Following it "
+              "takes about ${need}, and your copy has ${have}.",
+        "ko": "Ondo의 {coin} 최소 주문은 {least} {coin}인데, 복사 몫이 그보다 작아요. 따라 하려면 약 ${need}가 필요하고, "
+              "복사에는 ${have}가 있어요.",
+        "zh": "Ondo 的 {coin} 最小下单量为 {least} {coin}，而你的跟单份额低于该数量。跟上这笔交易约需 ${need}，"
+              "你的跟单现有 ${have}。"},
+    "cash_short": {
+        "en": "The smallest order takes about ${need} on Ondo, and your copy has ${have} free there.",
+        "ko": "최소 주문에 Ondo에서 약 ${need}가 필요한데, 복사가 쓸 수 있는 금액은 ${have}예요.",
+        "zh": "在 Ondo 上最小一笔订单约需 ${need}，而你的跟单在那里可用 ${have}。"},
+    "venue_cash_short": {
+        "en": "Your copy doesn't have enough free money on Ondo for this order.",
+        "ko": "Ondo에 이 주문을 낼 만큼 쓸 수 있는 돈이 없어요.",
+        "zh": "你的跟单在 Ondo 上的可用资金不足以下这笔订单。"},
+    "close_small": {
+        "en": "Ondo's smallest {coin} order is {least} {coin}, and your copy's share of this close is under that.",
+        "ko": "Ondo의 {coin} 최소 주문은 {least} {coin}인데, 이번에 닫을 복사 몫이 그보다 작아요.",
+        "zh": "Ondo 的 {coin} 最小下单量为 {least} {coin}，而你的跟单此次应平仓的份额低于该数量。"},
+    "not_filled": {
+        "en": "Nobody on Ondo took the order near the market price.",
+        "ko": "Ondo에서 시세 근처로 주문을 받아 준 사람이 없었어요.",
+        "zh": "在 Ondo 上，没有人在市价附近接单。"},
+    "refused": {
+        "en": "Ondo didn't accept the order.",
+        "ko": "Ondo가 이 주문을 받지 않았어요.",
+        "zh": "Ondo 没有接受这笔订单。"},
+    "expired": {
+        "en": "The trade reached your copy too late to follow.",
+        "ko": "거래가 복사에 너무 늦게 전달돼 따라 할 수 없었어요.",
+        "zh": "这笔交易传到你的跟单时已太晚，无法跟上。"},
+    "price_unknown": {
+        "en": "There was no clear price to follow this trade at.",
+        "ko": "이 거래를 따라 할 명확한 가격이 없었어요.",
+        "zh": "没有明确的价格可用于跟上这笔交易。"},
+    "market_limited": {
+        "en": "{coin} trading is paused or limited on Ondo right now.",
+        "ko": "지금 Ondo에서 {coin} 거래가 중단되었거나 제한되어 있어요.",
+        "zh": "Ondo 上的 {coin} 交易目前已暂停或受限。"},
+    "price_off_mark": {
+        "en": "The price had already moved more than {band}% past the leader's.",
+        "ko": "가격이 이미 리더의 체결가에서 {band}% 넘게 움직였어요.",
+        "zh": "价格已偏离领投者的成交价超过 {band}%。"},
+    "fraction_unknown": {
+        "en": "How much the leader traded isn't known.",
+        "ko": "리더가 얼마나 거래했는지 알 수 없어요.",
+        "zh": "无法得知领投者交易了多少。"},
+    "opposite_held": {
+        "en": "Your copy already holds a {coin} position the other way.",
+        "ko": "복사가 이미 {coin} 반대 방향 포지션을 들고 있어요.",
+        "zh": "你的跟单已持有 {coin} 的反向仓位。"},
+    "unsupported": {
+        "en": "Copies can't follow this kind of trade on Ondo.",
+        "ko": "Ondo에서 이런 거래는 복사할 수 없어요.",
+        "zh": "在 Ondo 上，跟单无法跟随这类交易。"},
+    "not_ready": {
+        "en": "Your copy's Ondo account wasn't ready to trade.",
+        "ko": "복사의 Ondo 계정이 거래할 준비가 되지 않았어요.",
+        "zh": "你的跟单的 Ondo 账户尚未准备好交易。"},
+}
+
+
+def skipped(reason, why=None, words=None, **values):
+    """`message` is why in the copier's words (`words` in SKIP_WORDS, the reason itself by default); `why`, for
+    the copy's records, is what Ondo or this skill said, where `reason` is one word for many."""
+    said = SKIP_WORDS.get(words or reason)
+    return {"status": "skipped", "reason": reason,
+            **({"message": said[ondo._owner_lang()].format(**values)} if said else {}),
+            **({"detail": str(why)[:200]} if why else {})}
+
+
+def short_of(reason, need, have, **values):
+    """A skip for want of money: about what the copy would need to follow the open, and what it has."""
+    need, have = f"{ondo._ceil(need, CENT):.2f}", f"{ondo._floor(have, CENT):.2f}"
+    return skipped(reason, f"needs ${need}, has ${have}",
+                   "cash_short" if reason == "venue_cash_short" else "share_small", need=need, have=have, **values)
 
 
 def expired(at):
@@ -242,34 +320,36 @@ def settle(owner, order):
 
 
 def plan_order(owner, action, label):
-    """(the order's body, None) or (None, a skip reason) for this copy's share of the action."""
+    """(the order's body, None) or (None, the skip) for this copy's share of the action."""
     verb, side = action.get("verb"), action.get("side")
     inst = action.get("instrument") if isinstance(action.get("instrument"), dict) else {}
     size = action.get("size") if isinstance(action.get("size"), dict) else {}
     if verb not in ("open", "close") or side not in ("long", "short") or action.get("market", MARKET) != MARKET:
-        return None, "unsupported"
+        return None, skipped("unsupported")
     try:
         pair = ondo._pair(str(inst.get("positionKey") or inst.get("name") or ""))
     except Refused:
-        return None, "unsupported"
+        return None, skipped("unsupported")
     name = pair["market"]
+    coin = name.split("-")[0]
     if ondo._open_now(pair, ondo._contracts().get(name, {})):
-        return None, "price_unknown"
+        return None, skipped("price_unknown", words="market_limited", coin=coin)
     mid = mid_price(name)
     if not mid:
-        return None, "price_unknown"
+        return None, skipped("price_unknown")
     step, tick = D(pair["baseIncrement"]), D(pair["quoteIncrement"])
+    smallest = {"coin": coin, "least": ondo._text(step)}
     held = next((p for p in ondo._positions(owner) if p["market"] == name), None)
     if verb == "close":
         fraction = num(size.get("positionFraction"))
         if size.get("basis") not in (None, "position") or not 0 < fraction <= 1:
-            return None, "fraction_unknown"
+            return None, skipped("fraction_unknown")
         if not held or held["direction"] != side:
-            return None, "nothing_held"
+            return None, skipped("nothing_held")
         have = abs(D(held["netQuantity"]))
         qty = have if fraction >= Decimal("0.999") else ondo._floor(have * fraction, step)
         if qty <= 0:
-            return None, "below_minimum"
+            return None, skipped("below_minimum", words="close_small", **smallest)
         retry = max(0, int(num(action.get("retry"))))
         band = CLOSE_BANDS[min(retry, len(CLOSE_BANDS) - 1)]
         order_side = "sell" if side == "long" else "buy"
@@ -279,30 +359,33 @@ def plan_order(owner, action, label):
                 "builderCode": ondo.BUILDER_NO_FEE}, None
     fraction = num(size.get("cashFraction"))
     if size.get("basis") not in (None, "cash") or not 0 < fraction <= 1:
-        return None, "fraction_unknown"
+        return None, skipped("fraction_unknown")
     if held and held["direction"] != side:
-        return None, "opposite_held"  # it would net as a close nobody asked for
+        return None, skipped("opposite_held", coin=coin)  # it would net as a close nobody asked for
     leader = action.get("leaderFill") if isinstance(action.get("leaderFill"), dict) else {}
     lead = num(leader.get("priceUsd") if leader.get("priceUsd") is not None else leader.get("price"))
     if not lead > 0:
-        return None, "price_unknown"
+        return None, skipped("price_unknown")
     try:
         lev = min(int(num(inst.get("leverage"))), ondo._max_leverage(pair))
     except (TypeError, ValueError):
         lev = 0
     if lev < 1:
-        return None, "unsupported"
+        return None, skipped("unsupported")
     buy = side == "long"
     bound = min(lead * (1 + OPEN_BAND), mid * (1 + OPEN_BAND)) if buy else max(lead * (1 - OPEN_BAND), mid * (1 - OPEN_BAND))
     if (buy and bound < mid) or (not buy and bound > mid):
-        return None, "price_off_mark"  # the market has moved past the leader's price by more than the band
+        # The market has moved past the leader's price by more than the band.
+        return None, skipped("price_off_mark", band=ondo._text(OPEN_BAND * 100))
     bound = ondo._floor(bound, tick) if buy else ondo._ceil(bound, tick)
     bal = ondo.call(owner, "GET", "/v1/perps/balance")
-    free = max(num(bal.get("availableMargin")) - MARGIN_SLACK, Decimal(0))
+    margin = max(num(bal.get("availableMargin")), Decimal(0))
+    free = max(margin - MARGIN_SLACK, Decimal(0))
     book = action.get("book") if isinstance(action.get("book"), dict) else {}
     # The share is of the copy's whole cash: Ondo's free margin plus the server's count of the copy
     # wallet's (and its other skills') cash. Only what is at Ondo can be spent.
-    spend = fraction * (max(num(book.get("cashUsd")), Decimal(0)) + free)
+    wallet = max(num(book.get("cashUsd")), Decimal(0))
+    spend = fraction * (wallet + free)
     rate = D(pair.get("takerFee") or 0) + ondo._builder_fee_bps(lev) / 10000
 
     def contracts(cash):
@@ -310,7 +393,10 @@ def plan_order(owner, action, label):
 
     qty = contracts(min(spend, free))
     if qty <= 0:
-        return None, "venue_cash_short" if contracts(spend) > 0 else "below_minimum"
+        cost = step * bound * (1 / D(lev) + rate)
+        if contracts(spend) > 0:
+            return None, short_of("venue_cash_short", cost + MARGIN_SLACK, margin, **smallest)
+        return None, short_of("below_minimum", cost / fraction + MARGIN_SLACK, wallet + margin, **smallest)
     return {"market": name, "side": "buy" if buy else "sell", "type": "limit", "price": ondo._text(bound),
             "size": ondo._text(qty), "timeInForce": "IOC", "clientOrderId": label,
             "builderCode": ondo._builder_code(lev), "_leverage": lev}, None
@@ -350,9 +436,9 @@ def copy(action_text, key):
         return answer(skipped("expired"))
     if not ondo._session(owner).get("termsAccepted"):
         return answer(skipped("not_ready"))
-    body, reason = plan_order(owner, action, label)
-    if reason:
-        return answer(skipped(reason))
+    body, skip = plan_order(owner, action, label)
+    if skip:
+        return answer(skip)
     lev = body.pop("_leverage", None)
     if lev is not None and leverage_now(owner, body["market"]) != lev:
         ondo.call(owner, "POST", "/v1/perps/leverage", {"market": body["market"], "leverage": str(lev)})
@@ -370,7 +456,9 @@ def copy(action_text, key):
             if found:
                 found = settle(owner, found)
                 return answer(executed(found) if num(found.get("filledSize")) > 0 else skipped("not_filled"))
-            return answer(skipped("venue_cash_short" if "margin" in str(e).lower() else "not_filled", e))
+            if "margin" in str(e).lower():
+                return answer(skipped("venue_cash_short", e))
+            return answer(skipped("not_filled", e, words="refused"))
         else:
             raise Unreadable(f"Ondo did not take the order clearly ({e}); the same key is run again")
     except Refused as e:
