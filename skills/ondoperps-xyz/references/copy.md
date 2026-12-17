@@ -31,7 +31,8 @@ every command through the entry script.
   fill is a close like any other and copies close too.
 - Skip reasons: `expired`, `not_ready`, `unsupported`, `fraction_unknown`, `price_unknown`,
   `price_off_mark`, `nothing_held`, `opposite_held`, `below_minimum`, `venue_cash_short`,
-  `not_filled`.
+  `not_filled`. Each carries `message`, why in the copier's app language, but for `nothing_held`;
+  the platform shows it in the copy's chat. `detail` is for the copy's records.
 
 ## What copy-watch reports
 

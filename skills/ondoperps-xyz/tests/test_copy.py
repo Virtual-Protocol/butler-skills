@@ -4,6 +4,7 @@ import io
 import json
 import os
 import pathlib
+import re
 import stat
 import sys
 import tempfile
@@ -74,6 +75,8 @@ class CopyTest(unittest.TestCase):
         ondo.READY_FILE = os.path.join(self.tmp.name, "ready.json")
         ondo._SESSIONS.clear()
         ondo._SIGNER.clear()
+        ondo._LANG.clear()
+        self.addCleanup(ondo._LANG.clear)
         ondo.COPYING = False
         self.fake = Exchange(ondo)
         self.vault = rig.dev.LocalVault()
@@ -316,11 +319,63 @@ class CopyOrderTest(CopyTest):
             "below_minimum": self.action(size={"basis": "cash", "cashFraction": 0.000001}),
         }
         for i, (reason, action) in enumerate(cases.items()):
-            self.assertEqual(copytrade.copy(action, f"k-skip-{i}")["reason"], reason, reason)
+            got = copytrade.copy(action, f"k-skip-{i}")
+            self.assertEqual((got["reason"], "message" in got), (reason, reason != "nothing_held"))
         self.margin("0.1")
         got = copytrade.copy(self.action(book={"cashUsd": 400}), "k-short")
         self.assertEqual(got["reason"], "venue_cash_short")
         self.assertEqual(self.last_order(), [])
+
+    def test_every_skip_is_worded_in_every_language_within_the_platform_s_limit(self):
+        values = {"coin": "NVDA", "least": "0.001", "need": "123456.78", "have": "12345.67", "band": "1"}
+        for words, said in copytrade.SKIP_WORDS.items():
+            self.assertEqual(set(said), set(ondo.SUMMARY), words)
+            for lang in said:
+                ondo._LANG[:] = [lang]
+                text = copytrade.skipped(words, words=words, **values)["message"]
+                self.assertEqual(text, said[lang].format(**values))
+                self.assertLessEqual(len(text), 300, words)
+                self.assertNotRegex(text, r"[{}]|https?:")
+        self.assertNotIn("message", copytrade.skipped("nothing_held"))
+
+    def test_a_skip_is_worded_in_the_owner_s_app_language(self):
+        for locale, lang in (("ko", "ko"), ("zh-CN", "zh"), ("fr", "en"), (None, "en")):
+            ondo._LANG.clear()
+            self.butler.locale = locale
+            got = copytrade.copy(self.action(expiresAt=NOW_ISO(5)), f"k-lang-{locale}")
+            self.assertEqual(got["message"], copytrade.SKIP_WORDS["expired"][lang])
+
+    def test_a_skip_for_want_of_money_says_how_much_would_follow_the_open(self):
+        share = lambda f: {"basis": "cash", "cashFraction": f}  # noqa: E731
+        cases = [  # free at Ondo, elsewhere, the share, the reason
+            ("10", 0, 0.01, "below_minimum"), ("4", 6, 0.01, "below_minimum"), ("0.1", 400, 0.5, "venue_cash_short")]
+        for i, (free, book, fraction, reason) in enumerate(cases):
+            self.margin(free)
+            got = copytrade.copy(self.action(size=share(fraction), book={"cashUsd": book}), f"k-need-{i}")
+            needs, has = re.fullmatch(r"needs \$([\d.]+), has \$([\d.]+)", got["detail"]).groups()
+            self.assertEqual((got["reason"], float(has)),
+                             (reason, float(free) + (book if reason == "below_minimum" else 0)))
+            self.assertIn("$" + needs, got["message"])
+            self.assertIn("$" + has, got["message"])
+            # That much is enough, and a little less is not.
+            at_ondo = float(needs) - (book if reason == "below_minimum" else 0)
+            for j, (more, status) in enumerate(((at_ondo, "executed"), (at_ondo - 0.05 * float(needs), "skipped"))):
+                self.margin(round(more, 4))
+                again = copytrade.copy(self.action(size=share(fraction), book={"cashUsd": book}), f"k-need-{i}-{j}")
+                self.assertEqual(again["status"], status, (i, more, again))
+
+    def test_a_close_under_the_smallest_order_says_so(self):
+        self.fake.positions = [{"market": "NVDA-USD.P", "direction": "long", "netQuantity": "0.01"}]
+        got = copytrade.copy(self.action("close"), "k-close-small")
+        self.assertEqual((got["reason"], self.last_order()), ("below_minimum", []))
+        self.assertIn("smallest NVDA order is 0.01 NVDA, and your copy's share of this close", got["message"])
+
+    def test_an_order_ondo_refused_is_not_called_one_nobody_took(self):
+        def place(body):
+            raise ondo.ApiError("invalid_order", "no", 400)
+        self.fake.place = place
+        got = copytrade.copy(self.action(), "k-refused")
+        self.assertEqual((got["reason"], got["message"]), ("not_filled", "Ondo didn't accept the order."))
 
     def test_an_open_against_a_position_the_other_way_is_skipped(self):
         self.fake.positions = [{"market": "NVDA-USD.P", "direction": "short", "netQuantity": "2"}]
