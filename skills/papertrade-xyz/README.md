@@ -25,7 +25,7 @@ Three things shape how it works:
 
 | Flow | Sent by | Normally takes | How the skill knows it landed |
 | --- | --- | --- | --- |
-| Deposit (Base USDC to the wallet's Papertrade deposit address on Hyperliquid's ledger) | `acp trade --chain-out 1337 --recipient <deposit address>`, filed by `papertrade.py deposit` as a card the owner approves, or sent by `papertrade.py ready` (`scripts/papertrade.py` `_deposit_trade`); a duty's own run sends it through `ready` every tick until the account holds enough | a few minutes to bridge and be credited; Papertrade credits only once 10 USDC has arrived in all | `venue.py` `transit` reads the USDC at the deposit address (`deposit_state`): 10 USDC or more is one `in` move, kept under one id in `~/.papertrade/transit.json` until a new `Deposit` row in Papertrade's cashflows credits it (`deliveredAt` = that row's time, listed 30 more minutes). Under 10 USDC is a `held` row, never in transit. A credit first seen already done is listed delivered for 30 minutes. Money that left the deposit address and is not credited within 2 hours makes the venue unreadable |
+| Deposit (Base USDC to the wallet's Papertrade deposit address on Hyperliquid's ledger) | `acp trade --chain-out 1337 --recipient <deposit address>`, filed by `papertrade.py deposit`'s `card` line (`scripts/deposit.py`) as a card the owner approves, or sent by `papertrade.py ready` (`scripts/papertrade.py` `_deposit_trade`); a duty's own run sends it through `ready` every tick until the account holds enough | a few minutes to bridge and be credited; Papertrade credits only once 10 USDC has arrived in all | `venue.py` `transit` reads the USDC at the deposit address (`deposit_state`): 10 USDC or more is one `in` move, kept under one id in `~/.papertrade/transit.json` until a new `Deposit` row in Papertrade's cashflows credits it (`deliveredAt` = that row's time, listed 30 more minutes). Under 10 USDC is a `held` row, never in transit. A credit first seen already done is listed delivered for 30 minutes. Money that left the deposit address and is not credited within 2 hours makes the venue unreadable |
 | Withdrawal (Papertrade balance to the wallet's own Hyperliquid account) | `papertrade.py withdraw` files a `WithdrawToCore` signature, `confirm` posts it to Papertrade; in a duty the wallet signs by itself (`bevo-wallet sign-typed-data --auto-execute`), and `venue.py withdraw` does the same at teardown | within minutes of Papertrade accepting it | one `out` move per withdrawal in Papertrade's cashflows (id from its `txHash`, `usd` what the wallet receives, `maxFeeUsd` the fee, `venue: hyperliquid-spot`) until it reads `settled`; then `deliveredAt` (when first seen settled), listed 30 more minutes. `failed` puts the money back in the balance and is no move. No final status within 2 hours makes the venue unreadable, naming the amount and time |
 
 A deposit that has left the wallet is not lost, and it is not yet Papertrade's balance: USDC waiting
@@ -42,6 +42,19 @@ own cash, the one-time activation fee included (a withdrawal's move carries it a
 after the fee is a `held` dust row. A wallet that never used
 Papertrade is answered in one or two requests. An error answer carries `knownAccount: true` when this
 skill has seen the wallet's cashflow history or filed a deposit for it, so an unreadable account is not taken for an empty one.
+
+**Live activity.** On a Butler with the live-activity helper and the server flag on, a chat deposit
+shows one live card that follows the money until Papertrade credits it. `scripts/deposit.py` starts
+it right after `acp trade` files the deposit card (two stages: the bridge to Hyperliquid, moved by
+the card's own state, then Papertrade's credit) and prints one more JSON line, `liveActivity` and
+`next`. Each tick the watcher runs `papertrade.py deposit-check`: Papertrade's cashflows, then the
+USDC at the deposit address only while the credit is missing. A `Deposit` row after the card was
+filed, of at least 90% of the amount less the fees, finishes it with what was credited; USDC that
+arrived but sits under the 10 USDC Papertrade credits fails it as `parked`; a failed card with no
+credit fails the bridge `inTransit`. A read that does not answer (a Hyperliquid 429 too) exits 1 and
+the watcher tries again. The check never signs, files or writes anything, including `transit.json`.
+With no helper, a failing helper, the flag off, or in a duty, nothing changes. A withdrawal gets no
+live card: it lands within minutes.
 
 `venue.py withdraw --all` closes every position, then withdraws the free USDC once, only when every
 position is closed; until then the cash is reported as pending ("cash comes out once every position is

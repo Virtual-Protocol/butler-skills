@@ -1,7 +1,7 @@
 ---
 name: papertrade-xyz
 description: Trade BTC and ETH perpetuals on Papertrade (papertrade.xyz) - fund the account, open a long or a short, close it, withdraw, stake PAPER, and farm it - with a session key Butler keeps in its vault.
-version: 2.3.0
+version: 2.4.0
 metadata: {"butler":{"moneyMoving":true,"keywords":["papertrade","papertrade.xyz","synthetic perps","1000x","high leverage","long btc","short btc","long eth","short eth","papertrade position","close my papertrade","papertrade balance","withdraw from papertrade","deposit to papertrade","stake paper","unstake paper","paper staking","claim paper rewards","my paper","paper balance","how much paper","farm paper","farm on papertrade","papertrade farm","stop farming"],"requires":{"bins":["python3","node","bevo-read","bevo-wallet","acp"]},"venue":{"id":"papertrade","precheck":["python3","scripts/venue.py","precheck"],"withdraw":["python3","scripts/venue.py","withdraw"]},"portfolio":{"script":"scripts/portfolio.py","site":"https://papertrade.xyz","name":"Papertrade","chains":["evm"],"icon":"assets/icon.png"},"templates":["papertrade-trade","papertrade-farm"]}}
 ---
 
@@ -69,7 +69,8 @@ Run every command as `python3 "${BEVO_SKILLS_DIR:-$HOME/skills}/papertrade-xyz/s
 3. [FIXED] Fund only when asked, or when `availableUsd` is below the margin they want: `deposit-plan
    --amount <USDC> [--target <USD>]`, then `deposit` with the same amounts and `--key <KEY>:deposit`.
    Refused or no amount: say its `why` and ask for at least `sendAtLeastUsd`; never offer a smaller one.
-   `deposit` answers a `card` line: run it exactly as given, then its `check` line.
+   `deposit` answers a `card` line: run it exactly as given, then its `check` line. If the card line
+   ends with a `liveActivity` line, do the follow_up line ending its `next`.
 
 4. [ADAPT] Quote it with the owner's own numbers: `quote --market <MARKET> --side <SIDE> --margin <USD>
    --leverage <N>`. It prepares nothing and refuses anything under the minimums or over `availableUsd`;

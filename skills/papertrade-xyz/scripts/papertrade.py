@@ -25,6 +25,7 @@ import os
 import re
 import secrets
 import shlex
+import shutil
 import subprocess
 import sys
 import time
@@ -208,7 +209,13 @@ def _butler(argv, timeout=60):
         raise Refused(f"this butler has no `{argv[0]}` command; nothing was done")
     except (OSError, subprocess.TimeoutExpired) as e:
         raise Refused(f"`{argv[0]}` did not answer ({e}); nothing is known from it")
-    text = res.stdout or ""
+    reply = _last_json(res.stdout or "")
+    if reply is not None:
+        return reply
+    return {"_stderr": (res.stderr or "").strip()[-300:]}
+
+
+def _last_json(text):
     starts = [0] + [i + 1 for i, c in enumerate(text) if c == "\n"]
     for at in reversed([i for i in starts if text.startswith("{", i)]):
         try:
@@ -217,7 +224,7 @@ def _butler(argv, timeout=60):
             continue
         if isinstance(reply, dict):
             return reply
-    return {"_stderr": (res.stderr or "").strip()[-300:]}
+    return None
 
 
 _SIGNER = []
@@ -467,8 +474,8 @@ def _mids():
         return {}
 
 
-def _hl_info(kind, user):
-    status, text = _http(HL_INFO, {"type": kind, "user": user})
+def _hl_info(kind, user, timeout=None):
+    status, text = _http(HL_INFO, {"type": kind, "user": user}, timeout=timeout)
     if status != 200:
         raise Refused(f"Hyperliquid did not answer ({status}); cannot read the deposit address")
     return json.loads(text)
@@ -745,14 +752,19 @@ def deposit_state(owner, fee=True):
         proxy = None
     if not proxy or not re.fullmatch(r"0x[0-9a-fA-F]{40}", str(proxy)):
         raise Refused(f"Papertrade did not give a deposit address ({status}); nothing to deposit to")
-    spot = sum(float(b.get("total") or 0) for b in _hl_info("spotClearinghouseState", proxy).get("balances", [])
-               if b.get("coin") == "USDC")
-    perp = float(_hl_info("clearinghouseState", proxy).get("withdrawable") or 0)
-    out = {"depositAddress": proxy.lower(), "pendingUsd": round(spot + perp, 6)}
+    out = {"depositAddress": proxy.lower(), "pendingUsd": _pending_at(proxy)}
     if fee:
         opened = _hl_info("userRole", proxy).get("role") not in (None, "missing")
         out["activationFeeUsd"] = 0 if opened else ACTIVATION_FEE
     return out
+
+
+def _pending_at(proxy, timeout=None):
+    spot = sum(float(b.get("total") or 0)
+               for b in _hl_info("spotClearinghouseState", proxy, timeout).get("balances", [])
+               if b.get("coin") == "USDC")
+    perp = float(_hl_info("clearinghouseState", proxy, timeout).get("withdrawable") or 0)
+    return round(spot + perp, 6)
 
 
 def _issued(owner, address):
@@ -1959,15 +1971,19 @@ def _deposit_trade(plan, key):
     return argv
 
 
+DEPOSIT_SCRIPT = os.path.join(os.path.dirname(os.path.abspath(__file__)), "deposit.py")
+
+
 def deposit(owner, amount, target, key):
     """One card that moves USDC from Base to this wallet's Papertrade deposit address on Hyperliquid's
     own ledger (1337), where Papertrade credits it. Never another chain."""
     _file_key(key)
     plan = deposit_plan(owner, amount, target)
-    trade = _deposit_trade(plan, key)
+    card = ["python3", DEPOSIT_SCRIPT, "--owner", owner, "--amount", f"{plan['amountUsd']:g}",
+            "--recipient", plan["depositAddress"], "--key", key, "--before", f"{plan['pendingDepositUsd']:g}"]
     _expect(owner, "deposit")
     return {**plan, "done": False, "needsApproval": True, "key": key,
-            "card": " ".join(shlex.quote(x) for x in trade),
+            "card": " ".join(shlex.quote(x) for x in card),
             "check": f"bevo-read request {key} --route trade",
             "next": "Nothing has moved yet. Run `card` exactly as given: one card bridges the USDC from Base to the "
                     "deposit address, and Papertrade credits it within a few minutes; then `account`"}
@@ -2252,6 +2268,172 @@ def _flows_seen(owner, flows, held):
         refresh_platforms(owner)
 
 
+# ---- the live card that follows a chat deposit ------------------------------------------------
+
+CHECK_HTTP_S = 10
+CARD_ENDED = ("rejected", "expired", "superseded")
+CREDIT_SHARE = 0.9
+ARRIVED_OVER = 0.01
+ACTIVITY_START_S = 20
+ACTIVITY_EVERY_S = 20
+DEPOSIT_DEADLINE_MIN = 120
+DEPOSIT_EXPECT_MIN = 10
+DEPOSIT_WATCHING = ("A live card follows this deposit from the owner's approval until Papertrade credits it: do not "
+                    "read `account` over and over for it. When the follow_up fires, read `account` and carry on with "
+                    "what the owner asked for next.")
+
+
+def _card_view():
+    try:
+        card = json.loads(os.environ.get("BEVO_ACTIVITY_CARD") or "{}")
+    except ValueError:
+        return {}
+    return card if isinstance(card, dict) else {}
+
+
+def _card_moving(card):
+    status = card.get("approvalStatus")
+    return status in ("signed", "confirmed", "failed") or (status is None and card.get("state") == "executed")
+
+
+def _card_through(card):
+    status = card.get("approvalStatus")
+    return status == "confirmed" or (status is None and card.get("state") == "executed")
+
+
+def _stage(index, state):
+    return {"stage": {"index": index, "state": state}}
+
+
+def _plain(x):
+    return f"{float(x):.6f}".rstrip("0").rstrip(".") or "0"
+
+
+def deposit_picture(card, credit, pending, before, amount_text):
+    status = card.get("approvalStatus")
+    if status in CARD_ENDED:
+        return {"updates": [], "final": True}
+    if not _card_moving(card):
+        return {"updates": [], "final": False}
+    if credit is not None:
+        return {"updates": [_stage(0, "done"),
+                            {**_stage(1, "done"), "received": {"amount": _plain(credit), "symbol": "USDC"}}],
+                "final": True}
+    if status == "failed":
+        return {"updates": [{**_stage(0, "failed"),
+                             "failure": {"moneyAt": "inTransit", "moneyAtLabel": "Bridge to Hyperliquid",
+                                         "amount": {"amount": amount_text, "symbol": "USDC"},
+                                         "reasonCode": "bridgeFailed"}}], "final": True}
+    if not _card_through(card):
+        return {"updates": [], "final": False}
+    if pending is not None and pending > before + ARRIVED_OVER and pending < SWEEP_MIN:
+        return {"updates": [_stage(0, "done"),
+                            {**_stage(1, "failed"),
+                             "failure": {"moneyAt": "parked", "moneyAtLabel": "Papertrade deposit address",
+                                         "amount": {"amount": _plain(pending), "symbol": "USDC"},
+                                         "reasonCode": "belowMinimum",
+                                         "reason": f"{_plain(pending)} USDC is at your Papertrade deposit address, "
+                                                   f"under the {SWEEP_MIN:g} USDC Papertrade credits. It is "
+                                                   "credited once a top-up brings it to "
+                                                   f"{SWEEP_MIN:g} USDC."}}],
+                "final": True}
+    return {"updates": [_stage(0, "done"), _stage(1, "waiting")], "final": False}
+
+
+def _check_get(path):
+    status, text = _http(API + path, timeout=CHECK_HTTP_S)
+    if status != 200:
+        raise Refused(f"Papertrade answered {status} to GET {path.split('?')[0]}")
+    try:
+        return json.loads(text)
+    except ValueError:
+        raise Refused(f"Papertrade's answer to GET {path.split('?')[0]} is not JSON")
+
+
+def _credit_after(rows, since, amount):
+    low = amount * CREDIT_SHARE - ACTIVATION_FEE - BRIDGE_BUFFER
+    found = []
+    for e in rows:
+        if not isinstance(e, dict) or e.get("kind") != "Deposit":
+            continue
+        try:
+            at, usd = int(e["timestampMs"]) / 1000, int(e["amountRaw"]) / WAD
+        except (KeyError, TypeError, ValueError):
+            continue
+        if at >= since - LEDGER_SKEW_S and usd >= low:
+            found.append((at, usd))
+    return min(found)[1] if found else None
+
+
+def deposit_check(owner, amount, since, to, before):
+    last = os.environ.get("BEVO_ACTIVITY_LAST") == "1"
+    usd = float(_positive(amount, "--amount"))
+    amount_text = _plain(usd)
+    since = float(D(since, "--since"))
+    before = float(D(before, "--before"))
+    if not re.fullmatch(r"0x[0-9a-fA-F]{40}", str(to or "")):
+        raise Refused("--to must be the 0x deposit address")
+    card = _card_view()
+    if card.get("approvalStatus") in CARD_ENDED or not _card_moving(card):
+        return deposit_picture(card, None, None, before, amount_text)
+    try:
+        rows = _check_get(f"/query/accounts/{owner}/cashflows?limit=75").get("items")
+        if not isinstance(rows, list):
+            raise Refused("Papertrade's cashflows answer has no items")
+        credit = _credit_after(rows, since, usd)
+        pending = None
+        if credit is None and _card_through(card):
+            pending = _pending_at(to, CHECK_HTTP_S)
+    except (Refused, OSError, ValueError, TypeError, AttributeError):
+        if not last:
+            raise
+        return {"updates": [_stage(0, "done"), _stage(1, "waiting")] if _card_through(card) else [],
+                "final": False}
+    return deposit_picture(card, credit, pending, before, amount_text)
+
+
+def live_activity(ref, spec, approval, check, deadline_min, card_stage=None):
+    if IN_DUTY:
+        return None
+    exe = shutil.which("bevo-activity")
+    if exe is None:
+        return None
+    argv = [exe, "start", "--ref", ref, "--spec", json.dumps(spec, separators=(",", ":")), *approval, "--watch",
+            *(["--card-stage", str(card_stage)] if card_stage is not None else []),
+            "--every", str(ACTIVITY_EVERY_S), "--deadline-min", str(deadline_min), "--", *check]
+    try:
+        res = subprocess.run(argv, capture_output=True, text=True, timeout=ACTIVITY_START_S, stdin=subprocess.DEVNULL)
+        if res.returncode != 0:
+            return None
+        got = _last_json(res.stdout or "") or {}
+        watch = got.get("watch")
+        if (got.get("ok") is not True or got.get("enabled") is not True or not isinstance(got.get("activityId"), str)
+                or not isinstance(watch, dict) or not isinstance(watch.get("next"), str)):
+            return None
+        return {"activityId": got["activityId"], "next": watch["next"]}
+    except Exception:
+        return None
+
+
+def deposit_activity(owner, amount_text, key, to, before, since):
+    try:
+        venue = _venue_name()
+        ref = f"pt:{key}" if len(key) <= 125 else f"pt:{s.keccak(key.encode()).hex()[:40]}"
+        spec = {"title": {"key": "deposit", "venue": venue},
+                "stages": [{"key": "bridge", "chain": "Hyperliquid"}, {"key": "deposit", "venue": venue}],
+                "expectMinutes": DEPOSIT_EXPECT_MIN, "amount": {"amount": amount_text, "symbol": "USDC"},
+                "sourceLabel": "Your wallet", "route": {"from": "Your wallet on Base", "to": venue}}
+        check = [sys.executable, os.path.abspath(__file__), "deposit-check", "--owner", owner, "--amount",
+                 amount_text, "--since", str(int(since)), "--to", to, "--before", _plain(before)]
+        got = live_activity(ref, spec, ["--approval-key", key, "--route", "trade"], check, DEPOSIT_DEADLINE_MIN,
+                            card_stage=0)
+    except Exception:
+        return None
+    if got is None:
+        return None
+    return {"liveActivity": {"activityId": got["activityId"]}, "next": DEPOSIT_WATCHING + " " + got["next"]}
+
+
 # ---- farming PAPER: one cycle's cost, before anything is filed -----------------------------
 # A cycle opens a long and a short of the same size and closes both at +/- the move. The losing leg
 # pays its whole loss and mints PAPER on 98% of it; the winning leg is paid back less Papertrade's
@@ -2457,6 +2639,12 @@ def main(argv):
     de.add_argument("--amount", required=True)
     de.add_argument("--target")
     de.add_argument("--key", required=True)
+    dc = sub.add_parser("deposit-check")
+    dc.add_argument("--owner", required=True)
+    dc.add_argument("--amount", required=True)
+    dc.add_argument("--since", required=True)
+    dc.add_argument("--to", required=True)
+    dc.add_argument("--before", default="0")
     wd = owned("withdraw")
     wd.add_argument("--amount", help="USDC, at least 10")
     wd.add_argument("--all", action="store_true", help="everything free now, less the one-time activation fee")
@@ -2523,6 +2711,8 @@ def _run(a, owner):
         return deposit_plan(owner, a.amount, a.target)
     if a.cmd == "deposit":
         return deposit(owner, a.amount, a.target, a.key)
+    if a.cmd == "deposit-check":
+        return deposit_check(owner, a.amount, a.since, a.to, a.before)
     if a.cmd == "withdraw":
         if bool(a.amount) == a.all:
             raise Refused("withdraw takes exactly one of --amount <USDC> or --all")

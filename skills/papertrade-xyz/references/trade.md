@@ -30,8 +30,10 @@ apply first.
 
    No amount, or refused: say its `why` and ask for at least `sendAtLeastUsd`; never offer a
    smaller one. `deposit` answers a `card` line: run it exactly as given (one card moves the USDC
-   from Base to their Papertrade deposit address on Hyperliquid), then its `check` line. Once
-   confirmed, read `account` until `availableUsd` rises (`pendingDepositUsd` still waits).
+   from Base to their Papertrade deposit address on Hyperliquid), then its `check` line. If the card
+   line ends with a `liveActivity` line, a live card follows the deposit until Papertrade credits it:
+   do the follow_up line ending its `next`. Otherwise, once confirmed, read `account` until
+   `availableUsd` rises (`pendingDepositUsd` still waits).
 
 4. [ADAPT] Quote it with the owner's own numbers; it prepares nothing, and refuses anything under
    Papertrade's minimums or over `availableUsd`; give its reason as written:
