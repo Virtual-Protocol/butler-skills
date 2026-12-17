@@ -806,6 +806,25 @@ OTHER_WALLET_REFUSAL = (
     "<address>`; a duty's wallet holds Rysk money only in puts, which settle back into that wallet at expiry "
     "(references/account.md)")
 
+DUTY_ON_MAIN = ("this duty signs with the owner's main wallet, and Rysk runs in a duty only from the duty's own "
+                "wallet; nothing was done. File it with its own wallet")
+DUTY_OTHER_WALLET = "this duty signs with its own wallet %s, not %s; leave --wallet out. Nothing was done"
+
+
+def own_wallet(args):
+    """In a duty's run, act as the wallet Butler says signs there, hands-free. `account` only reads, so it
+    stays on the wallet it names, or the main one."""
+    signer = None if args.op == "account" else rail.duty_signer()
+    if signer is None:
+        return
+    address, scope = signer
+    if scope == "main":
+        raise Refused(DUTY_ON_MAIN)
+    if args.wallet and args.wallet.lower() != address.lower():
+        raise Refused(DUTY_OTHER_WALLET % (address, args.wallet))
+    args.wallet, args.auto_execute = address, True
+
+
 READS = ("markets", "chain", "screen", "minimum", "quote", "ticker", "settlement")
 
 
@@ -844,6 +863,13 @@ def main(argv=None):
     p.add_argument("--idempotency-key", required=True)
     args = parser.parse_args(argv)
     args.op = "open" if args.op == "sell" else args.op
+    try:
+        own_wallet(args)
+    except (Refused, rail.Unreadable) as exc:
+        code, why = (2, "refused: %s" % exc) if isinstance(exc, Refused) else (1, "error: %s" % exc)
+        print(json.dumps(rail.envelope(code, None, why), indent=2))
+        print(why, file=sys.stderr)
+        return code
     rail.AUTO_EXECUTE = args.auto_execute
     if args.wallet:
         if not rail.ADDRESS.match(args.wallet):

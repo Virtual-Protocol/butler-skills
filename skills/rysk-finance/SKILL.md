@@ -1,7 +1,7 @@
 ---
 name: rysk-finance
 description: Cash-secured puts on Rysk (HyperEVM), only when the owner names Rysk - sell a put for income, settled in the asset itself; deposit, check, withdraw. No venue named is not this.
-version: 0.1.0
+version: 0.1.1
 metadata: {"butler":{"moneyMoving":true,"keywords":["rysk","rysk finance","rysk.finance","rysk options","options on rysk","sell a put on rysk","rysk put","cash secured put on rysk","my rysk account","my rysk positions","rysk balance","deposit to rysk","deposit into rysk","withdraw from rysk","what does rysk list","rysk settlement","did my rysk put get assigned"],"requires":{"bins":["python3","bevo-read","bevo-wallet","acp"]},"venue":{"id":"rysk-finance","precheck":["python3","scripts/venue.py","precheck"],"withdraw":["python3","scripts/venue.py","withdraw"]},"portfolio":{"script":"scripts/portfolio.py","site":"https://app.rysk.finance","name":"Rysk","chains":["evm"],"icon":"assets/icon.png"}}}
 ---
 

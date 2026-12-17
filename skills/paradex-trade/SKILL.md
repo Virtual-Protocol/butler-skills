@@ -1,7 +1,7 @@
 ---
 name: paradex-trade
 description: Options on Paradex (paradex.trade), only when the owner names Paradex - sell a put for income, buy a call or put, close early, deposit, check, withdraw. No venue named is not this.
-version: 0.1.0
+version: 0.1.1
 metadata: {"butler":{"moneyMoving":true,"keywords":["paradex","paradex.trade","paradex options","options on paradex","sell a put on paradex","buy a call on paradex","buy a put on paradex","my paradex account","my paradex positions","paradex balance","free usdc on paradex","deposit to paradex","deposit into paradex","withdraw from paradex","close my paradex option","buy back my paradex put","sell my paradex call back","paradex limit order","cancel my paradex order","paradex rfq","what does paradex list"],"requires":{"bins":["python3","node","bevo-read","bevo-wallet","acp"]},"venue":{"id":"paradex-trade","precheck":["python3","scripts/venue.py","precheck"],"withdraw":["python3","scripts/venue.py","withdraw"]},"portfolio":{"script":"scripts/portfolio.py","site":"https://www.paradex.trade","name":"Paradex","chains":["evm"],"icon":"assets/icon.png"},"templates":["paradex-put-delivery"]}}
 ---
 
