@@ -69,15 +69,25 @@ File it on the main wallet only when the owner asks for that, and tell them firs
 shows it, say in the duty's first note that it trades the owner's own Ondo account from
 their main wallet.
 
-What signs by itself (with `"autoExecute": true`, as below): `open`, `close`, `stops`,
-`cancel` and `withdraw` are approved at once, as for a duty's own wallet. Ondo's sign-in
-(`login`) is a message, and the main wallet's message is always the owner's card: tell them
-when the duty is filed that they approve its sign-in once. After it, everything is done on Ondo's API key
-with no new sign-in; an account with no key, or an old trade-only one, needs another once
-the sign-in has run out. Without the key the duty does nothing at Ondo. The message that makes the wallet the withdrawal address is
-a card too, filed with the duty's first sign-in (`login` answers `withdrawalAddress`). Each such answer is `needsApproval: true`, and its card is already with the
-owner: never run its `card` line. Note it with `bevo.fail()`, and run the same command again
-on a later tick: it finishes once they approve.
+File it with `"wallet": "main"`, `"movesFunds": true` and, in `spec`, the owner's own words asking for
+their main wallet: Butler refuses `"main"` without them, and stores the choice on the duty. The
+helper reads that before it signs anything:
+
+- filed on the main wallet: it trades;
+- filed with its own wallet but Butler has none for it: every command that signs or moves money
+  is refused (`its wallet is missing`), so it never acts on the owner's account by accident. Note
+  it with `bevo.fail()`; the fix is the duty's wallet, never a change to its code;
+- no choice stored (a duty filed before Butler kept one): `close`, `cancel`, `stops`,
+  `twap-cancel`, `withdraw` and a reduce-only `twap` still work, so nothing it holds is stuck;
+  `login`, `ready` and every open are refused. If the owner wants it to go on trading from their
+  main wallet, update the duty with `"wallet": "main"`.
+
+While the duty runs, everything it signs is signed at once with no card, as for a duty's own wallet:
+the sign-in, the message that makes the wallet its account's withdrawal address, and `open`,
+`close`, `stops`, `cancel` and `withdraw`. Only a deposit from the main wallet is always a card. If the
+owner set the duty to ask first, or has paused it, each is a card instead: the answer is
+`needsApproval: true` and the card is already with them, so never run its `card` line. Note it
+with `bevo.fail()`, and run the same command again on a later tick: it finishes once they approve.
 
 ## Calling the helper from a duty
 

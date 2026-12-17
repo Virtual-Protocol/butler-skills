@@ -381,6 +381,43 @@ def _owner(value):
     return value.lower()
 
 
+# Commands that only take risk off, or bring the owner's money back to them. A duty filed before
+# Butler stored which wallet it runs on keeps these, so no position of its own is left stuck.
+WINDING_DOWN = ("close", "cancel", "stops", "twap-cancel", "withdraw", "confirm")
+STARTING = ("login", "ready", "open", "open-batch", "twap")
+_FILED = []
+
+
+def _filed_wallet():
+    """Which wallet Butler stored this duty as filed on: "main", "own", or None on a duty with no
+    mark (filed before Butler kept one, or filed as one that moves no money)."""
+    if not _FILED:
+        rows = _butler(["bevo-read", "get", "/duties"]).get("duties")
+        mine = next((r for r in rows if isinstance(r, dict) and r.get("id") == os.environ.get("BEVO_SERVICE_ID")),
+                    None) if isinstance(rows, list) else None
+        if mine is None:
+            raise Refused("could not read from Butler which wallet this duty was filed on. Nothing was done; "
+                          "run the same command again on the next tick")
+        filed = (mine.get("env") or {}).get("SPEND_FROM")
+        _FILED.append("own" if mine.get("isDedicatedAllowance") is True else filed if filed in ("main", "own") else None)
+    return _FILED[0]
+
+
+def _check_main_wallet(winding_down=False):
+    """`walletScope: "main"` alone does not mean the owner chose it: a duty whose own wallet is
+    missing signs as the main wallet too, and would trade the owner's own account."""
+    if not ON_MAIN:
+        return
+    filed = _filed_wallet()
+    if filed == "own":
+        raise Refused("this duty was filed to run from its own wallet, and Butler has none for it, so it would act "
+                      "on the owner's own Ondo account. Nothing was done: tell the owner its wallet is missing")
+    if filed is None and not winding_down:
+        raise Refused("this duty was not filed to trade from the owner's main wallet, so it opens nothing there. "
+                      "Nothing was done: if the owner wants that, update the duty with `\"wallet\": \"main\"`; if not, "
+                      "file it with its own wallet. It can still close, cancel and withdraw")
+
+
 # ---- HTTP -----------------------------------------------------------------------
 
 def _throttle():
@@ -450,8 +487,8 @@ def public(path):
     return _retry_read(lambda: _http("GET", path))
 
 
-NEEDS_LOGIN = ("Ondo's session has run out and this needs one: run `login` (a card for the owner, unless a "
-               "duty's own wallet signs it), then the same command again. Nothing was done")
+NEEDS_LOGIN = ("Ondo's session has run out and this needs one: run `login` (a card for the owner, unless it "
+               "runs in a duty that signs by itself), then the same command again. Nothing was done")
 
 
 def _can_transfer(api_key):
@@ -685,6 +722,7 @@ def _expires_in(message):
 def login(owner, accept_terms):
     """Sign the wallet in to Ondo. The wallet signs Ondo's sign-in: on a card the owner
     approves (run again after they do), or at once in a duty whose wallet signs by itself."""
+    _check_main_wallet(winding_down=True)
     first = not _session(owner).get("termsAccepted")
     if first and not accept_terms:
         raise Refused("the first sign-in opens an Ondo Perps account and accepts Ondo's Terms of Use and "
@@ -3562,6 +3600,8 @@ def main(argv):
     if a.cmd == "funding":
         return funding_history(a.market, a.hours)
     owner = _owner(a.owner)
+    if a.cmd in STARTING or a.cmd in WINDING_DOWN:
+        _check_main_wallet(a.cmd in WINDING_DOWN or (a.cmd == "twap" and a.reduce_only))
     out = _run(a, owner)
     if IN_DUTY and a.cmd in ("status", "ready"):
         out["walletScope"] = "main" if ON_MAIN else "duty"

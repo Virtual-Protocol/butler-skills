@@ -84,6 +84,7 @@ class FakeButler:
         self.key = key
         self.auto = False
         self.scope = None
+        self.duties = None          # `bevo-read get /duties` rows; None answers nothing readable
         self.cards = {}
         self.calls = []
         self.locale = None
@@ -112,6 +113,8 @@ class FakeButler:
             scope = self.scope or ("duty" if self.mod.IN_DUTY else "main")
             return {"signerWallet": address_of(self.key), "walletScope": scope,
                     "approval": "auto" if self.auto else "card"}
+        if argv[:3] == ["bevo-read", "get", "/duties"]:
+            return {} if self.duties is None else {"duties": self.duties}
         if argv[:2] == ["bevo-read", "me"]:
             return {"user": {"locale": self.locale}}
         if argv[:2] == ["acp", "trade"]:

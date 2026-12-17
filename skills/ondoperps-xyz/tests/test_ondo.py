@@ -14,6 +14,7 @@ import tempfile
 import time
 import types
 import unittest
+from unittest import mock
 
 ROOT = pathlib.Path(__file__).resolve().parents[1]
 SCRIPT = ROOT / "scripts" / "ondo.py"
@@ -801,6 +802,7 @@ class ForDutiesTest(OndoTest):
     def test_a_duty_on_the_main_wallet_still_deposits_in_one_bridge_to_ondo(self):
         self.broke()
         self.ondo.ON_MAIN = True
+        self.ondo._FILED[:] = ["main"]
         self.duty_wallet(eth="60")
         self.ondo.ready(OWNER, "50", None, "m1", True)
         self.assertEqual(self.butler.sends, [])
@@ -809,6 +811,7 @@ class ForDutiesTest(OndoTest):
     def deposit_trade(self, flag):
         self.broke()
         self.ondo.ON_MAIN = True
+        self.ondo._FILED[:] = ["main"]
         self.duty_wallet(eth="60")
         env = {k: v for k, v in os.environ.items() if k != "BUTLER_TRADE_PURPOSE"}
         if flag is not None:
@@ -1226,15 +1229,62 @@ class DutyOnMainWalletTest(OndoTest):
         self.ondo.IN_DUTY = True
         self.butler.scope = "main"
         self.butler.auto = True
+        env = mock.patch.dict(os.environ, {"BEVO_SERVICE_ID": "duty-1"})
+        env.start()
+        self.addCleanup(env.stop)
+        self.filed(SPEND_FROM="main")
+
+    def filed(self, dedicated=False, **env):
+        self.ondo._FILED.clear()
+        self.butler.duties = [{"id": "other", "env": {"SPEND_FROM": "main"}},
+                              {"id": "duty-1", "env": env, "isDedicatedAllowance": dedicated}]
+
+    def test_a_duty_whose_own_wallet_is_missing_signs_nothing_on_the_owners_account(self):
+        self.ondo.main(["login", "--accept-terms"])
+        self.butler.calls.clear()
+        for row in ({"SPEND_FROM": "own"}, {"SPEND_FROM": "main", "dedicated": True}):
+            self.filed(**row)
+            for argv in (["login", "--accept-terms"], ["ready", "--need", "10", "--key", "k:s", "--accept-terms"],
+                         DutyTest.OPEN, ["close", "--market", "NVDA-USD.P", "--key", "k:c"],
+                         ["cancel", "--all", "--key", "k:x"], ["withdraw", "--all", "--key", "k:w"]):
+                self.assertIn("its wallet is missing", self.refused(self.ondo.main, argv))
+        self.assertEqual(self.fake.posts("/v1/perps/orders"), [])
+        self.assertFalse([c for c in self.butler.calls if c[:2] in (["bevo-wallet", "sign-typed-data"], ["acp", "wallet"])])
+        self.assertEqual(self.ondo.main(["status"])["walletScope"], "main")
+
+    def test_a_lapsed_sign_in_is_not_renewed_by_a_read_when_its_own_wallet_is_missing(self):
+        self.ondo.main(["login", "--accept-terms"])
+        self.lapse()
+        self.vault.items[OWNER]["session"].pop("apiKey")
+        self.ondo._SESSIONS.clear()
+        self.filed(SPEND_FROM="own")
+        self.assertIn("its wallet is missing", self.refused(self.ondo.main, ["fills"]))
+
+    def test_a_duty_with_no_mark_opens_nothing_but_can_still_wind_down(self):
+        self.ondo.main(["login", "--accept-terms"])
+        self.ondo.main(DutyTest.OPEN)
+        placed = len(self.fake.posts("/v1/perps/orders"))
+        self.filed()
+        for argv in (["login", "--accept-terms"], ["ready", "--need", "10", "--key", "k:s", "--accept-terms"],
+                     [*DutyTest.OPEN[:-1], "k:again"]):
+            self.assertIn("not filed to trade from the owner's main wallet", self.refused(self.ondo.main, argv))
+        self.assertEqual(len(self.fake.posts("/v1/perps/orders")), placed)
+        self.fake.positions = [{"market": "NVDA-USD.P", "direction": "long", "netQuantity": "5", "markPrice": "100"}]
+        closed = self.ondo.main(["close", "--market", "NVDA", "--key", "k:c"])
+        self.assertEqual((closed["done"], closed["action"]), (True, "close"))
+
+    def test_an_unreadable_duty_list_does_nothing_and_is_read_again(self):
+        self.ondo._FILED.clear()
+        self.butler.duties = None
+        self.assertIn("next tick", self.refused(self.ondo.main, ["login", "--accept-terms"]))
+        self.butler.duties = [{"id": "other", "env": {"SPEND_FROM": "main"}}]
+        self.assertIn("next tick", self.refused(self.ondo.main, ["login", "--accept-terms"]))
+        self.filed(SPEND_FROM="main")
+        self.assertTrue(self.ondo.main(["login", "--accept-terms"])["done"])
 
     def test_it_trades_the_owners_own_account_and_says_so(self):
-        # The main wallet's sign-in is the owner's one card; its approvals then sign by themselves.
-        self.butler.auto = False
-        self.butler.approve(self.ondo.main(["login", "--accept-terms"]))
         self.assertTrue(self.ondo.main(["login", "--accept-terms"])["done"])
         self.assertEqual(self.fake.signer, OWNER)
-        self.butler.auto = True
-        self.butler.cards.clear()
         status = self.ondo.main(["status"])
         self.assertEqual((status["action"], status["walletScope"]), ("ready", "main"))
         self.assertIn("first note", status["mainWallet"])

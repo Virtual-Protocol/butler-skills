@@ -27,6 +27,7 @@ def build(amount, recipient, key, env=None):
 
 def known_address(recipient):
     owner = ondo._owner(None)
+    ondo._check_main_wallet()
     known = [r["address"].lower() for r in ondo.deposit_to(owner) if r["chainId"] == ETHEREUM]
     if recipient.lower() not in known:
         raise ondo.Refused("--recipient is not the deposit address `deposit-plan` gave this wallet; "

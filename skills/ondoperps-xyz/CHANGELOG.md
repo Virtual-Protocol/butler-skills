@@ -1,5 +1,15 @@
 # Changelog
 
+## 0.5.3
+
+- **A duty whose own wallet is missing no longer acts on the owner's account.** Such a duty signs as the
+  owner's main wallet, and traded their own Ondo account as if they had asked for it. Every command that signs
+  or moves money now first checks that the duty was filed on the main wallet, and refuses if not. A duty filed
+  before Butler stored that choice can still close, cancel, set stops and withdraw, but opens nothing until it
+  is updated with `"wallet": "main"`. Duties with their own wallet, and chats, are unchanged.
+- The duty guide no longer says the main wallet's sign-in and withdrawal-address message always need a
+  card: while the duty runs they are signed at once. Its deposits are still a card.
+
 ## 0.5.2
 
 - **A skipped copy says why in the copier's language.** `copy` answers a skip with `message`, one or two sentences in the owner's app language (English, Korean or Chinese): Ondo's smallest order and about how much money would follow the trade when the copy's share is too small, and a line of its own for every other reason the copier should hear. Sizing and the reasons themselves are unchanged.
