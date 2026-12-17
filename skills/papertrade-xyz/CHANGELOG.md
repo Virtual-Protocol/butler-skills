@@ -1,6 +1,19 @@
 # Changelog
 
-## Unreleased
+## 2.4.0
+
+- **A chat deposit shows as a live activity.** The `card` line `deposit` answers is now
+  `scripts/deposit.py`: it checks the deposit address is the one Papertrade gave the wallet, runs the
+  same `acp trade` (Base to the deposit address on Hyperliquid, 1337), prints what `acp` printed, and
+  right after the card is filed starts one live card (the bridge to Hyperliquid, then Papertrade's
+  credit) and prints one more JSON line with `liveActivity.activityId` and `next`. With no helper, a
+  failing helper, the server flag off, or in a duty, the output is exactly `acp`'s.
+- **New read-only `deposit-check`.** Run by the watcher only. It reads Papertrade's cashflows and, while
+  the credit is missing after the bridge, the USDC at the deposit address. A credit finishes the card
+  with what Papertrade credited; USDC that arrived under the 10 USDC Papertrade credits is `parked`; a
+  failed card with no credit fails the bridge `inTransit`. An unanswered read (a Hyperliquid 429 too)
+  exits 1, never a failure. It never signs, files a card or writes the transit record.
+- **SKILL.md step 3:** with a `liveActivity` line, do the follow_up line ending its `next`.
 
 ## 2.3.0
 

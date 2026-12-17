@@ -4,11 +4,15 @@ import io
 import json
 import math
 import os
+import shlex
+import sys
 import time
 import unittest
+from unittest import mock
 
 import fakes
 from fakes import OWNER, OWNER_KEY, pt, s
+import deposit as dep  # noqa: E402
 
 
 def run(*argv):
@@ -378,9 +382,11 @@ class Deposit(Base):
         self.assertIn("uncredited", plan["error"]["message"])
         code, out = run("deposit", "--amount", "20", "--key", "t:dep")
         self.assertEqual(code, 0, out)
-        self.assertIn("--chain-out 1337", out["card"])
+        self.assertEqual(out["card"].split()[:2], ["python3", pt.DEPOSIT_SCRIPT])
         self.assertIn(f"--recipient {fakes.PROXY}", out["card"])
+        self.assertIn("--amount 20 ", out["card"])
         self.assertEqual(out["check"], "bevo-read request t:dep --route trade")
+        self.assertEqual([c for c in self.butler.calls if c[:1] == ["acp"]], [])
 
     def _frontmatter_name(self):
         skill_md = os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), "SKILL.md")
@@ -419,7 +425,7 @@ class Deposit(Base):
         try:
             code, out = run("deposit", "--amount", "20", "--key", "t:dep2")
             self.assertEqual(code, 0, out)
-            self.assertIn("--purpose deposit --venue Papertrade", out["card"])
+            self.assertNotIn("acp trade", out["card"])
             code, w = run("withdraw", "--all", "--key", "t:w2")
             self.assertNotIn("acp trade", w["card"])
         finally:
@@ -562,6 +568,285 @@ class Config(Base):
         found = pt._scrape()
         self.assertEqual(found["paperStaking"], pt.PINNED["paperStaking"])
         self.assertEqual(found["paperToken"], pt.PINNED["paperToken"])
+
+
+WATCH_NEXT = "Call follow_up with pid 4242 and do what it says."
+ENABLED = "starting\n" + json.dumps({"ok": True, "enabled": True, "activityId": "act-1", "ref": "r", "state": "active",
+                                     "stages": [], "watch": {"pid": 4242, "log": "/tmp/l", "next": WATCH_NEXT}}) + "\n"
+FILED = json.dumps({"status": "manual_signing_required", "approvalId": 77}) + "\n"
+
+
+class LiveActivity(Base):
+    def setUp(self):
+        super().setUp()
+        self.bin = os.path.join(self.env.tmp.name, "bin")
+        os.makedirs(self.bin)
+        self.activity_argv = os.path.join(self.env.tmp.name, "activity-argv.json")
+        self.acp_argv = os.path.join(self.env.tmp.name, "acp-argv.json")
+        env = mock.patch.dict(os.environ, {"PATH": f"{self.bin}:{os.environ.get('PATH', '')}"})
+        env.start()
+        self.addCleanup(env.stop)
+        for name in ("BEVO_ACTIVITY_CARD", "BEVO_ACTIVITY_LAST", "BUTLER_TRADE_PURPOSE"):
+            os.environ.pop(name, None)
+        start_s = pt.ACTIVITY_START_S
+        self.addCleanup(setattr, pt, "ACTIVITY_START_S", start_s)
+        self.since = int(time.time()) - 60
+        self.acp()
+
+    def fake_bin(self, name, record, body, code, sleep=0):
+        path = os.path.join(self.bin, name)
+        with open(path, "w") as f:
+            f.write(f"#!{sys.executable}\nimport json, sys, time\n"
+                    f"open({record!r}, 'w').write(json.dumps(sys.argv[1:]))\n"
+                    f"time.sleep({sleep})\nsys.stdout.write({body!r})\nsys.exit({code})\n")
+        os.chmod(path, 0o755)
+
+    def acp(self, body=FILED, code=0):
+        self.fake_bin("acp", self.acp_argv, body, code)
+
+    def helper(self, body=ENABLED, code=0, sleep=0):
+        self.fake_bin("bevo-activity", self.activity_argv, body, code, sleep)
+
+    def recorded(self, path):
+        if not os.path.exists(path):
+            return None
+        with open(path) as f:
+            return json.load(f)
+
+    def card_args(self, key="t:dep", amount="20"):
+        code, out = run("deposit", "--amount", amount, "--key", key)
+        self.assertEqual(code, 0, out)
+        argv = shlex.split(out["card"])
+        self.assertEqual(argv[:2], ["python3", pt.DEPOSIT_SCRIPT])
+        return argv[2:]
+
+    def send(self, args):
+        out = io.StringIO()
+        with contextlib.redirect_stdout(out), contextlib.redirect_stderr(io.StringIO()):
+            code = dep.main(args)
+        return code, out.getvalue()
+
+    def check(self, card, last=False, before="0", amount="20"):
+        env = {"BEVO_ACTIVITY_CARD": card if isinstance(card, str) else json.dumps(card)}
+        if last:
+            env["BEVO_ACTIVITY_LAST"] = "1"
+        self.net.calls.clear()
+        self.butler.calls.clear()
+        self.env.vault_calls.clear()
+        with mock.patch.dict(os.environ, env):
+            code, out = run("deposit-check", "--owner", OWNER, "--amount", amount, "--since", str(self.since),
+                            "--to", fakes.PROXY, "--before", before)
+        return code, {k: v for k, v in out.items() if k != "ok"}
+
+    def reads(self):
+        return [(url[len(pt.API):].split("?")[0] if url.startswith(pt.API) else body["type"])
+                for url, body in self.net.calls]
+
+    def stage(self, index, state):
+        return {"stage": {"index": index, "state": state}}
+
+    def deposit_row(self, usd, at):
+        return {"kind": "Deposit", "amountRaw": str(int(usd * fakes.WAD)), "timestampMs": int(at * 1000),
+                "txHash": "0xdep%d" % int(usd * 100)}
+
+    def rate_limited(self, hit):
+        real = pt._http
+
+        def http(url, body=None, headers=None, timeout=None):
+            if hit(url, body):
+                self.net.calls.append((url, body))
+                return 429, "rate limited"
+            return real(url, body, headers, timeout)
+        pt._http = http
+
+    def test_s1_a_filed_deposit_starts_one_card_after_acps_own_output(self):
+        self.helper()
+        code, text = self.send(self.card_args())
+        self.assertEqual(code, 0)
+        lines = text.splitlines()
+        self.assertEqual(lines[0], FILED.strip())
+        self.assertEqual(json.loads(lines[-1]), {"liveActivity": {"activityId": "act-1"},
+                                                 "next": pt.DEPOSIT_WATCHING + " " + WATCH_NEXT})
+        trade = self.recorded(self.acp_argv)
+        self.assertEqual(trade[:1], ["trade"])
+        self.assertEqual(trade[trade.index("--chain-out") + 1], "1337")
+        self.assertEqual(trade[trade.index("--recipient") + 1], fakes.PROXY)
+        self.assertEqual(trade[trade.index("--idempotency-key") + 1], "t:dep")
+        self.assertEqual(trade[trade.index("--amount-in") + 1], "20")
+        argv = self.recorded(self.activity_argv)
+        cut = argv.index("--")
+        head, check = argv[:cut], argv[cut + 1:]
+        self.assertEqual(head[0], "start")
+        self.assertIn("--watch", head)
+        for flag, value in (("--ref", "pt:t:dep"), ("--approval-key", "t:dep"), ("--route", "trade"),
+                            ("--card-stage", "0"), ("--every", "20"), ("--deadline-min", "120")):
+            self.assertEqual(head[head.index(flag) + 1], value, flag)
+        spec = json.loads(head[head.index("--spec") + 1])
+        self.assertEqual(spec["title"], {"key": "deposit", "venue": "Papertrade"})
+        self.assertEqual(spec["stages"], [{"key": "bridge", "chain": "Hyperliquid"},
+                                          {"key": "deposit", "venue": "Papertrade"}])
+        self.assertEqual(spec["amount"], {"amount": "20", "symbol": "USDC"})
+        self.assertEqual(spec["expectMinutes"], 10)
+        self.assertEqual(check[:3], [sys.executable, os.path.abspath(pt.__file__), "deposit-check"])
+        self.assertEqual(check[check.index("--owner") + 1], OWNER)
+        self.assertEqual(check[check.index("--to") + 1], fakes.PROXY)
+        self.assertEqual(check[check.index("--before") + 1], "0")
+        self.assertLessEqual(abs(int(check[check.index("--since") + 1]) - time.time()), 5)
+        printed = []
+        with mock.patch.dict(os.environ, {"BEVO_ACTIVITY_CARD": json.dumps({"approvalStatus": "confirmed"})}), \
+                contextlib.redirect_stderr(io.StringIO()):
+            self.assertEqual(pt.cli(check[2:], write=printed.append), 0)
+        self.assertEqual(json.loads(printed[-1])["updates"], [self.stage(0, "done"), self.stage(1, "waiting")])
+
+    def test_s2_nothing_starts_before_the_money_is_sent(self):
+        self.helper()
+        args = self.card_args()
+        self.assertIsNone(self.recorded(self.activity_argv))
+        self.assertIsNone(self.recorded(self.acp_argv))
+        self.acp(body="refused\n", code=1)
+        code, text = self.send(args)
+        self.assertEqual((code, text), (1, "refused\n"))
+        self.assertIsNone(self.recorded(self.activity_argv))
+        os.remove(self.acp_argv)
+        bad = list(args)
+        bad[bad.index("--recipient") + 1] = "0x" + "12" * 20
+        code, text = self.send(bad)
+        self.assertEqual((code, text), (1, ""))
+        self.assertIsNone(self.recorded(self.acp_argv))
+        self.assertIsNone(self.recorded(self.activity_argv))
+
+    def test_s3_a_missing_or_failing_helper_changes_nothing(self):
+        args = self.card_args()
+        self.assertEqual(self.send(args), (0, FILED))
+        pt.ACTIVITY_START_S = 0.5
+        off = json.dumps({"ok": True, "enabled": False, "activityId": None}) + "\n"
+        duty = json.dumps({"ok": True, "enabled": False, "activityId": None, "duty": True, "next": "poll"}) + "\n"
+        no_watch = json.dumps({"ok": True, "enabled": True, "activityId": "act-1"}) + "\n"
+        for body, code, sleep in ((ENABLED, 1, 0), ("not json", 0, 0), (off, 0, 0), (duty, 0, 0),
+                                  (no_watch, 0, 0), (ENABLED, 0, 2)):
+            with self.subTest(body=body, code=code, sleep=sleep):
+                self.helper(body, code, sleep)
+                self.assertEqual(self.send(args), (0, FILED))
+                self.assertIsNotNone(self.recorded(self.activity_argv))
+
+    def test_s4_a_duty_never_starts_a_card(self):
+        self.helper()
+        pt.IN_DUTY = True
+        args = self.card_args()
+        self.assertEqual(self.send(args), (0, FILED))
+        self.assertIsNotNone(self.recorded(self.acp_argv))
+        self.assertIsNone(self.recorded(self.activity_argv))
+
+    def test_c1_a_card_not_moving_reads_nothing(self):
+        for card in ({}, "not json", "[1]", {"state": "manual", "approvalStatus": "pending"}, {"state": "manual"}):
+            with self.subTest(card=card):
+                self.assertEqual(self.check(card), (0, {"updates": [], "final": False}))
+                self.assertEqual(self.net.calls, [])
+
+    def test_c2_a_card_that_ended_reads_nothing_and_finishes(self):
+        for status in ("rejected", "expired", "superseded"):
+            with self.subTest(status=status):
+                self.assertEqual(self.check({"state": "manual", "approvalStatus": status}),
+                                 (0, {"updates": [], "final": True}))
+                self.assertEqual(self.net.calls, [])
+
+    def test_c3_a_signed_card_with_no_credit_sends_nothing_and_skips_hyperliquid(self):
+        self.assertEqual(self.check({"state": "manual", "approvalStatus": "signed"}),
+                         (0, {"updates": [], "final": False}))
+        self.assertEqual(self.reads(), [f"/query/accounts/{OWNER}/cashflows"])
+
+    def test_c4_a_bridged_card_waits_on_papertrade_whether_or_not_the_usdc_arrived(self):
+        for pending in (0.0, 19.2):
+            for card in ({"state": "manual", "approvalStatus": "confirmed"}, {"state": "executed"}):
+                with self.subTest(pending=pending, card=card):
+                    self.net.pending_deposit = pending
+                    self.assertEqual(self.check(card), (0, {"updates": [self.stage(0, "done"),
+                                                                        self.stage(1, "waiting")],
+                                                            "final": False}))
+                    self.assertEqual(self.reads(), [f"/query/accounts/{OWNER}/cashflows",
+                                                    "spotClearinghouseState", "clearinghouseState"])
+
+    def test_c5_a_credit_after_filing_finishes_with_what_arrived(self):
+        now = time.time()
+        self.net.flows[:0] = [self.deposit_row(19.25, now), self.deposit_row(18.5, now - 20),
+                              self.deposit_row(0.5, now - 10), self.deposit_row(40, self.since - 3600)]
+        for card in ({"approvalStatus": "confirmed"}, {"approvalStatus": "signed"}, {"approvalStatus": "failed"},
+                     {"state": "executed"}):
+            with self.subTest(card=card):
+                self.assertEqual(self.check(card), (0, {"updates": [self.stage(0, "done"),
+                                                                    {**self.stage(1, "done"),
+                                                                     "received": {"amount": "18.5", "symbol": "USDC"}}],
+                                                        "final": True}))
+                self.assertEqual(self.reads(), [f"/query/accounts/{OWNER}/cashflows"])
+
+    def test_c6_old_or_small_credits_are_not_this_deposit(self):
+        self.net.flows[:0] = [self.deposit_row(40, self.since - 3600), self.deposit_row(3, time.time())]
+        self.assertEqual(self.check({"approvalStatus": "confirmed"})[1]["updates"],
+                         [self.stage(0, "done"), self.stage(1, "waiting")])
+
+    def test_c7_a_failed_card_with_no_credit_fails_the_bridge_in_transit(self):
+        self.assertEqual(self.check({"state": "manual", "approvalStatus": "failed"}),
+                         (0, {"updates": [{**self.stage(0, "failed"),
+                                           "failure": {"moneyAt": "inTransit", "moneyAtLabel": "Bridge to Hyperliquid",
+                                                       "amount": {"amount": "20", "symbol": "USDC"},
+                                                       "reasonCode": "bridgeFailed"}}],
+                              "final": True}))
+        self.assertEqual(self.reads(), [f"/query/accounts/{OWNER}/cashflows"])
+
+    def test_c8_usdc_arrived_under_the_sweep_minimum_is_parked(self):
+        self.net.pending_deposit = 8.5
+        code, got = self.check({"approvalStatus": "confirmed"})
+        self.assertEqual(code, 0)
+        self.assertTrue(got["final"])
+        self.assertEqual(got["updates"][0], self.stage(0, "done"))
+        failed = got["updates"][1]
+        self.assertEqual(failed["stage"], {"index": 1, "state": "failed"})
+        self.assertEqual({k: v for k, v in failed["failure"].items() if k != "reason"},
+                         {"moneyAt": "parked", "moneyAtLabel": "Papertrade deposit address",
+                          "amount": {"amount": "8.5", "symbol": "USDC"}, "reasonCode": "belowMinimum"})
+        self.assertIn("10 USDC", failed["failure"]["reason"])
+        self.net.pending_deposit = 3
+        self.assertEqual(self.check({"approvalStatus": "confirmed"}, before="3")[1]["updates"],
+                         [self.stage(0, "done"), self.stage(1, "waiting")])
+
+    def test_c9_an_unreadable_tick_exits_1_and_never_says_failed(self):
+        for name, hit in (("papertrade", lambda url, body: "/cashflows" in url),
+                          ("hyperliquid", lambda url, body: url == pt.HL_INFO and body["type"] == "clearinghouseState")):
+            with self.subTest(name=name):
+                self.rate_limited(hit)
+                self.addCleanup(setattr, pt, "_http", self.net.http)
+                code, got = self.check({"approvalStatus": "confirmed"})
+                self.assertEqual(code, 1)
+                self.assertNotIn("updates", got)
+                self.assertNotIn("failed", json.dumps(got))
+                self.assertEqual(self.check({"approvalStatus": "confirmed"}, last=True),
+                                 (0, {"updates": [self.stage(0, "done"), self.stage(1, "waiting")], "final": False}))
+                if name == "papertrade":
+                    self.assertEqual(self.check({"approvalStatus": "signed"}, last=True),
+                                     (0, {"updates": [], "final": False}))
+                pt._http = self.net.http
+
+    def test_c10_the_check_writes_signs_and_files_nothing(self):
+        def files():
+            out = {}
+            for root, _, names in os.walk(self.env.tmp.name):
+                for name in names:
+                    path = os.path.join(root, name)
+                    with open(path, "rb") as f:
+                        out[path] = f.read()
+            return out
+        self.net.flows.insert(0, self.deposit_row(19, time.time()))
+        before = files()
+        for card in ({"approvalStatus": "confirmed"}, {"approvalStatus": "failed"}, {"approvalStatus": "signed"}):
+            self.check(card)
+            self.assertEqual(self.butler.calls, [])
+            self.assertEqual(self.env.vault_calls, [])
+        self.net.flows.pop(0)
+        self.net.pending_deposit = 8
+        self.check({"approvalStatus": "confirmed"})
+        self.assertEqual(files(), before)
+        self.assertEqual(self.env.syncs, [])
+        self.assertEqual(self.net.posted, [])
 
 
 if __name__ == "__main__":
