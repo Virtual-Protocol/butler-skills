@@ -2590,6 +2590,14 @@ class LiveActivityTest(OndoTest):
                 self.assertEqual(self.withdraw_check(),
                                  {"updates": [self.stage(0, "waiting", {"hash": TX, "chainId": 1})], "final": False})
 
+    def test_w3_a_finished_withdrawal_with_an_empty_id_still_finishes(self):
+        self.fake.withdrawals["k_withdraw"] = {"withdrawal_id": "", "withdrawal_status": "WITHDRAWAL_SUCCESS",
+                                               "txid": TX, "confirmation_number": 0}
+        self.assertEqual(self.withdraw_check(),
+                         {"updates": [{**self.stage(0, "done", {"hash": TX, "chainId": 1}),
+                                       "received": {"amount": "50", "symbol": "USDC"}}], "final": True})
+        self.assert_one_withdraw_read()
+
     def test_w3_a_complete_withdrawal_finishes_with_the_amount(self):
         for status in ("complete", "completed", "success", "WITHDRAWAL_SUCCESS"):
             with self.subTest(status=status):

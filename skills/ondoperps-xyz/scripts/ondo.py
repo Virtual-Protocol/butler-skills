@@ -3607,7 +3607,7 @@ def withdraw_check(owner, key, amount):
         api_key = _check_key(owner)
         reply = _http("POST", "/v1/get_withdrawal_status", {"customer_withdrawal_id": client_id}, api_key=api_key,
                       timeout=CHECK_HTTP_S)
-        if not isinstance(reply, dict) or not reply.get("withdrawal_id"):
+        if not isinstance(reply, dict) or not (reply.get("withdrawal_id") or reply.get("withdrawal_status")):
             raise Refused("Ondo does not know this withdrawal yet")
     except (Refused, OSError):
         if last:
