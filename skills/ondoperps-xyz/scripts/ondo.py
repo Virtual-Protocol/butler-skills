@@ -29,6 +29,7 @@ import random
 import re
 import secrets
 import shlex
+import shutil
 import subprocess
 import sys
 import time
@@ -827,6 +828,11 @@ def _money(d):
     return f"${D(d):,.2f}"
 
 
+def _price(value):
+    v = _f(value)
+    return v if v is not None and v > 0 else None
+
+
 def _f(value):
     if value in (None, ""):
         return None
@@ -1000,7 +1006,7 @@ def _position_row(p):
             "entryPrice": _f(p["averageEntryPrice"]), "markPrice": _f(p["markPrice"]),
             "positionUsd": _usd(p["notionalValue"]), "marginUsd": _usd(p["usedMargin"]),
             "leverage": _f(p["leverage"]), "unrealizedPnlUsd": _usd(p["unrealizedPnl"]),
-            "liquidationPrice": _f(p.get("liquidationPrice")), "fundingUsd": _usd(p.get("netFundingSinceNeutral") or 0),
+            "liquidationPrice": _price(p.get("liquidationPrice")), "fundingUsd": _usd(p.get("netFundingSinceNeutral") or 0),
             "stopLoss": _f(p.get("stopLossTriggerPrice")), "takeProfit": _f(p.get("takeProfitTriggerPrice"))}
 
 
@@ -1039,16 +1045,24 @@ def _explain_missing_liquidation(rows, equity):
                                     if covered else "Ondo gives no liquidation price for it right now")
 
 
-def account(owner):
+def _readable(owner):
+    """`key_status` once the account can be read, and the answer to give instead when it cannot."""
     status = key_status(owner)
     if status["action"] == "login":
         # Nothing can be read until the wallet signs in again, so the read asks for it at once.
         signed = login(owner, accept_terms=False)
         if not signed.get("done"):
-            return {"exists": True, "unreadable": True, "login": status, **signed}
+            return status, {"exists": True, "unreadable": True, "login": status, **signed}
         status = key_status(owner)
     if status["action"] != "ready":
-        return {"exists": False, "login": status}
+        return status, {"exists": False, "login": status}
+    return status, None
+
+
+def account(owner):
+    status, instead = _readable(owner)
+    if instead:
+        return instead
     acct = call(owner, "GET", "/v1/account")
     bal = call(owner, "GET", "/v1/perps/balance")
     positions = _positions(owner)
@@ -1071,6 +1085,42 @@ def account(owner):
             "withdrawalFeeUsd": _f(acct.get("withdrawalFeeUSD")),
             "positions": rows,
             "openOrders": [_order_row(o) for o in orders]}
+
+
+# Ondo lists no seasons: it refuses any other number with `bad_query_param` (2026-12-16). Each read
+# also asks for the next number, so a new season shows without a release.
+POINTS_SEASONS_KNOWN = 2
+POINTS_SEASONS_MAX = 10
+POINTS_FIELDS = (("totalPoints", "total"), ("volumePoints", "volume"), ("oiPoints", "openInterest"),
+                 ("tradingPoints", "trading"), ("referralPoints", "referral"), ("bonusPoints", "bonus"),
+                 ("marketBoostPoints", "marketBoost"), ("alphaStratPoints", "alphaStrat"))
+
+
+def points(owner):
+    """The account's Ondo Points, season by season. Ondo answers without `?season` with season 1
+    (checked live, 2026-12-16), so each season is asked for by number."""
+    status, instead = _readable(owner)
+    if instead:
+        return instead
+    seasons, board_name = [], None
+    for n in range(1, POINTS_SEASONS_MAX + 1):
+        try:
+            row = call(owner, "GET", f"/v1/points/rank?season={n}") or {}
+        except ApiError as e:
+            if n > POINTS_SEASONS_KNOWN and e.code == "bad_query_param":
+                break
+            raise
+        board_name = board_name or row.get("username")
+        rank = row.get("rank")
+        updated = row.get("updatedUnix")
+        seasons.append({
+            "season": n, "current": False,
+            "rank": rank if isinstance(rank, int) and rank > 0 else None,
+            "points": {name: _f(row[field]) for field, name in POINTS_FIELDS if field in row},
+            "updatedAt": time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime(updated)) if isinstance(updated, (int, float))
+            else None})
+    seasons[-1]["current"] = True
+    return {"exists": True, "login": status, "boardName": board_name, "seasons": seasons}
 
 
 # ---- quotes ---------------------------------------------------------------------
@@ -1715,6 +1765,10 @@ def confirm(owner, key, signature):
         return {**out, "action": action}
     os.remove(path)
     result = {"done": True, "action": action, **out}
+    report = leader_report(owner, action, out)
+    if report:
+        result["copy"] = report
+        ring_doorbell()
     if action in ("open", "close", "stops"):
         # The position as it now stands, liquidation price included, so no `account` read follows.
         name = _pair(args["symbol"])["market"]
@@ -2602,10 +2656,97 @@ def refresh_platforms(owner):
 BALANCE_ACTIONS = ("open", "close", "cancel", "stops", "withdraw", "open-batch", "twap", "twap-cancel")
 
 
+# ---- copy trading: what a leader's duty says, and only there ----------------------
+
+# The skill's registry name: copy fill keys carry it (the venue id, `ondo-perps`, is venue.py's).
+COPY_VENUE = "ondoperps-xyz"
+COPY_SCHEMA = 1
+# The least a copy deposits, and what a leader's account must hold free before it says ready.
+COPY_MIN_USD = Decimal(10)
+DUTY_SESSION = "agent:main:bevo:duty:"
+# Set by copytrade.py: a copy's own trades are never a leader's.
+COPYING = False
+# Never a trade's wait: the runtime answers on this container's own socket.
+BEVO_COPY_TIMEOUT_S = 4
+# A `ready` the runtime could not take is asked again after this long, not on every run.
+READY_RETRY_S = 600
+
+
+def copy_duty():
+    """A copy duty's run: the runtime gives it its pinned skills in `BEVO_COPY_SKILLS`."""
+    return bool(os.environ.get("BEVO_COPY_SKILLS"))
+
+
+def leader_duty():
+    """A leader's own duty run: a duty session (a chat has none), not a copy duty, not one of
+    copytrade.py's commands, and not the platform verifier."""
+    return (os.environ.get("BEVO_SESSION_ID", "").startswith(DUTY_SESSION) and not copy_duty()
+            and not COPYING and os.environ.get("BEVO_VERIFY") != "1")
+
+
+def bevo_copy(kind):
+    """`bevo-copy doorbell|ready`: the container's runtime takes it, and forwards a doorbell only for
+    a published duty. Its answer, or None on an image without the launcher; never raises."""
+    exe = shutil.which("bevo-copy")
+    if not exe:
+        return None
+    try:
+        done = subprocess.run([exe, kind], capture_output=True, text=True, timeout=BEVO_COPY_TIMEOUT_S)
+        return json.loads(done.stdout.strip().splitlines()[-1])
+    except (OSError, subprocess.SubprocessError, ValueError, IndexError):
+        return None
+
+
+def ring_doorbell():
+    """After a confirmed fill in a leader's duty: ask the verifier for an earlier read."""
+    if leader_duty():
+        bevo_copy("doorbell")
+
+
+def note_ready(available):
+    """A leader's duty is ready to be copied once its account holds the copy minimum free: said
+    once per duty version (publishing waits for it; a code change asks again)."""
+    if not leader_duty() or available < COPY_MIN_USD:
+        return
+    mark = os.path.join(HOME, "copy-ready-%s-%s.json" % (
+        re.sub(r"[^A-Za-z0-9-]", "", os.environ.get("BEVO_SERVICE_ID", "")),
+        re.sub(r"[^0-9]", "", os.environ.get("BEVO_DUTY_VERSION", "")) or "0"))
+    seen = _read_json(mark) or {}
+    if seen.get("sent") or time.time() - float(seen.get("tried_at") or 0) < READY_RETRY_S:
+        return
+    answer = bevo_copy("ready")
+    if answer is None:
+        return
+    try:
+        _write_private(mark, {"sent": answer.get("sent") is True, "tried_at": time.time()})
+    except OSError:
+        pass
+
+
+def fill_key(account_id, order_id, fill_id=None):
+    """A fill's key, the same whoever reads it: an order's taker fills as one, a resting order's
+    fills each on their own."""
+    return f"{COPY_VENUE}:{account_id}:{order_id}" + (f":{fill_id}" if fill_id else "")
+
+
+def leader_report(owner, action, out):
+    """The copy block a duty's confirmed fill carries (`bevo.copy_report`): its key only, as the
+    verifier reads the fill itself. None outside a leader's duty or with nothing filled."""
+    if not leader_duty() or action not in ("open", "close", "batch"):
+        return None
+    rows = out.get("placed") or out.get("orders") or [out]
+    filled = [r for r in rows if isinstance(r, dict) and r.get("orderId") and float(r.get("filledSize") or 0) > 0]
+    account_id = str(_session(owner).get("accountId") or "")
+    if not filled or not account_id:
+        return None
+    return {"schema": COPY_SCHEMA, "idempotencyKey": fill_key(account_id, filled[0]["orderId"])}
+
+
 # ---- for duties: the steps every Ondo duty needs, each safe to run on every tick --------
 
 READY_CREDIT_WAIT_S = 90 * 60
 READY_DEPOSIT_OVER = Decimal("1.03")
+MIN_MOVE_USD = Decimal(2)
 BRIDGE_SILENT_MAX = 3
 # An acp send the wallet could not cover yet files nothing: a later try is a new key.
 READY_WAIT_CODES = ("pocket_pending", "pocket_empty", "wallet_short", "INSUFFICIENT_FUNDS")
@@ -2698,6 +2839,7 @@ def ready(owner, need, deposit, key, accept_terms=False):
         mine["withdrawalAddress"] = True
         save()
 
+    note_ready(available)
     if available >= need_usd:
         if mine.get("sent") and not mine.get("refreshed"):
             # The deposit is credited: the Platforms row shows it now, not at the hourly sync.
@@ -2730,7 +2872,7 @@ def ready(owner, need, deposit, key, accept_terms=False):
         return {"status": "crediting", **out}
 
     amount = (_positive(deposit, "--deposit") if deposit is not None
-              else max(_ceil((need_usd - available) * READY_DEPOSIT_OVER, Decimal("0.01")), Decimal(1)))
+              else max(_ceil((need_usd - available) * READY_DEPOSIT_OVER, Decimal("0.01")), MIN_MOVE_USD))
     wallet = _duty_wallet(owner)
     if wallet is not None:
         return _deposit_from_duty_wallet(owner, key, amount, wallet, mine, save, out)
@@ -2864,15 +3006,17 @@ def _deposit_from_duty_wallet(owner, key, amount, wallet, mine, save, out):
     if bridge:
         return {"status": "bridging", **out}  # bridged: its USDC is still on its way to Ethereum
     base = _usdc_on(wallet, 8453)
-    if base < 1:
+    if base < MIN_MOVE_USD:
         return {"status": "waiting_funds", **out}  # the funding card's USDC has not landed yet
-    move = min(amount, base)
+    move = min(max(amount, MIN_MOVE_USD), base)
     bridge_key = _money_key(owner, key, "bridge", attempt)
     # `--wallet`: with none, acp trade spends from whichever wallet it takes as active, which need not
     # be this one, where the funding card's USDC sits. The send to Ondo below names it the same way.
+    # A copy duty names no wallet: the platform runs a copy's setup bridge only from the wallet it picks,
+    # the copy's own (409 copy_trade_unkeyed otherwise).
+    pick = [] if copy_duty() or COPYING else ["--wallet", str(wallet["walletId"])]
     got = _butler(["acp", "trade", "--token-in", "usdc", "--amount-in", _text(move), "--token-out", "usdc",
-                   "--chain-in", "8453", "--chain-out", "1", "--wallet", str(wallet["walletId"]),
-                   "--idempotency-key", bridge_key], timeout=300)
+                   "--chain-in", "8453", "--chain-out", "1", *pick, "--idempotency-key", bridge_key], timeout=300)
     if not got:
         # No answer at all means nothing was filed. A broken route would otherwise read `bridging`
         # on every tick for good, so after a few in a row the duty is told it failed.
@@ -3313,7 +3457,7 @@ def main(argv):
         s.add_argument("--owner", help="the wallet in play; read from `bevo-wallet signer` when left out")
         return s
 
-    for name in ("status", "account", "deposits", "withdrawals"):
+    for name in ("status", "account", "points", "deposits", "withdrawals"):
         owned(name)
     wd = owned("wait-deposit")
     wd.add_argument("--amount", required=True, help="the dollars sent, as in the deposit card")
@@ -3440,6 +3584,8 @@ def _run(a, owner):
         return confirm(owner, a.key, a.signature)
     if a.cmd == "account":
         return account(owner)
+    if a.cmd == "points":
+        return points(owner)
     if a.cmd == "quote":
         return quote(owner, a.market, a.side, a.usd, a.margin, a.leverage, a.limit, a.stop_loss, a.take_profit, a.slippage,
                      a.size)
@@ -3528,5 +3674,13 @@ def cli(argv, write=print):
     return 0
 
 
+COPY_COMMANDS = ("copy-setup", "copy", "copy-watch", "copy-grant")
+
 if __name__ == "__main__":
+    if sys.argv[1:2] and sys.argv[1] in COPY_COMMANDS:
+        # The copy contract runs every command through the entry script; they live in copytrade.py.
+        sys.dont_write_bytecode = True
+        sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+        import copytrade
+        sys.exit(copytrade.cli(sys.argv[1:]))
     sys.exit(cli(sys.argv[1:]))

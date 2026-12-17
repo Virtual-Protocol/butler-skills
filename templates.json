@@ -25,15 +25,16 @@
     },
     {
       "name": "options-lifecycle",
-      "path": "skills/options-trading/templates/options-lifecycle"
+      "path": "skills/options-trading/templates/options-lifecycle",
+      "forceUpdate": true
     },
     {
       "name": "options-order-manager",
-      "path": "skills/options-trading/templates/options-order-manager"
+      "path": "templates/options-order-manager"
     },
     {
       "name": "options-put-delivery",
-      "path": "skills/options-trading/templates/options-put-delivery"
+      "path": "templates/options-put-delivery"
     },
     {
       "name": "outcome-bet",

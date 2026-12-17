@@ -1,5 +1,15 @@
 # Changelog
 
+## 8
+
+- **Retired.** options-trading 2.19.0 hands every options ask to the venue skills (derive-xyz,
+  paradex-trade, rysk-finance), whose portfolio syncs do this duty's job, and the server's options
+  reads it used go away with the old options rail. This version reads nothing and runs no command:
+  on its first check it says once, in the owner's app language, that the venue skills do this now,
+  and finishes. Settings are unchanged, so an older duty moves onto it as it stands.
+- Supersedes `options-account@7`. Listed with `forceUpdate` (it never spends), so the registry
+  moves every older, unforked duty onto it without its owner re-filing it.
+
 ## 7
 
 - **The order guard.** A resting order sits at the owner's own price and nothing moves it. Each

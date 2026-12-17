@@ -53,6 +53,12 @@ function route(kind, url, init) {
 globalThis.fetch = async (url, init) => route("direct", String(url), init);
 
 export async function proxyFetch(url, init = {}) {
+  const u = new URL(url);
+  const hit = (state.routes ?? []).find((r) => r.kind === "proxy" && r.proxyError && u.pathname.startsWith(r.path));
+  if (hit) {
+    log({ kind: "proxy", method: init?.method ?? "GET", host: u.host, path: u.pathname });
+    throw Object.assign(new Error("blocked"), { name: "ProxyError", code: hit.proxyError.code, details: hit.proxyError.details, sent: false, httpStatus: 502 });
+  }
   const res = route("proxy", url, init);
   res.proxy = { attempts: 1, bytes: 1, country: state.exitCountry ?? "MY", usage: null };
   return res;

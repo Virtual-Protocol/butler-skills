@@ -45,6 +45,8 @@ def args_of(words):
 class Ondo:
     """A small Ondo account behind the helper's duty commands."""
 
+    liq = 80.5
+
     def __init__(self, available=50.0, mark=100.0, scope="duty", signed_in=False, positions=None):
         self.available, self.mark, self.scope, self.signed_in = available, mark, scope, signed_in
         self.positions = positions or []
@@ -123,7 +125,7 @@ class Ondo:
         row = {"orderId": "o%d" % len(self.orders), "key": a["--key"], "status": "filled", "filledSize": size,
                "avgFillPrice": self.mark, "leverage": lev}
         self.orders[a["--key"]] = row
-        return Result(0, {"done": True, "action": "open", **row, "position": {"liquidationPrice": 80.5}})
+        return Result(0, {"done": True, "action": "open", **row, "position": {"liquidationPrice": self.liq}})
 
     def do_close(self, a):
         p = self.positions[0]
@@ -375,6 +377,15 @@ class Languages(LanguageChecks, unittest.TestCase):
         fake = run(Ondo(), ticks=2, marks=[103.0, 103.0])
         self.assertEqual(fake.texts, ["Trade 1: long 0.4 NVDA at $100 · $20 margin · liquidation $80.5"])
         self.assertEqual(fake.pushes, ["Ondo trade 1 opened: long NVDA"])
+
+    def test_a_zero_liquidation_price_is_left_out(self):
+        ondo = Ondo()
+        ondo.liq = 0
+        fake = run(ondo, ticks=2, marks=[103.0, 103.0])
+        self.assertEqual(fake.texts[0], "Trade 1: long 0.4 NVDA at $100 · $20 margin")
+
+    def test_english_summary(self):
+        fake = run(Ondo(), ticks=2, marks=[103.0, 103.0])
         self.assertEqual(fake.summaries, ["All 1 trade(s) done: +$1.20 · delete this duty to withdraw"])
 
     def test_korean_as_filed(self):

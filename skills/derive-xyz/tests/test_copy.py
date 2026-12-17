@@ -5,6 +5,7 @@ import hashlib
 import io
 import json
 import os
+import re
 import subprocess
 import tempfile
 import types
@@ -13,8 +14,8 @@ import urllib.error
 from unittest import mock
 
 import test_derive as td  # puts scripts/ on the path
-from test_derive import (OPEN, OTHER_KEY, OWNER, OWNER_KEY, PUT, TRADE_KEY, TRADE_SIGNER, Harness, World, kind_of,
-                         sub)
+from test_derive import (OPEN, OTHER_KEY, OWNER, OWNER_KEY, PUT, TRADE_KEY, TRADE_SIGNER, Harness, World,
+                         inst_for, kind_of, sub)
 import derive  # noqa: E402
 import fake_vault  # noqa: E402
 import rail  # noqa: E402
@@ -324,7 +325,8 @@ class CopyCommand(InDuty):
         for i, (reason, held, act) in enumerate(cases):
             world = DutyWorld(subs=[sub(7, 1, 1000, positions=held)])
             out = self.copy(world, act, key="k:%d" % i)
-            self.assertEqual(out, {"ok": True, "status": "skipped", "reason": reason}, reason)
+            self.assertEqual((out["ok"], out["status"], out["reason"]), (True, "skipped", reason))
+            self.assertEqual("message" in out, reason != "nothing_held")
             self.assertEqual((self.copy(world, copy_action(), key="k:%d" % i), world.calls("private/order")),
                              (out, []), reason)
         world = DutyWorld(subs=[sub(7, 1, 20)])
@@ -335,6 +337,53 @@ class CopyCommand(InDuty):
         self.assertIn("nobody took it at", missed["detail"])
         tried, world.fills = len(world.calls("private/order")), True
         self.assertEqual((self.copy(world, key="n"), len(world.calls("private/order"))), (missed, tried))
+
+    def test_every_skip_is_worded_in_every_language_within_the_platform_s_limit(self):
+        values = {"asset": "ETH", "least": "0.1", "need": "123456.78", "have": "12345.67"}
+        for words, said in derive.SKIP_WORDS.items():
+            self.assertEqual(set(said), {"en", "ko", "zh"}, words)
+            for code in said:
+                with mock.patch.object(rail, "lang", return_value=code):
+                    text = derive.skipped(words, words=words, **values)["message"]
+                self.assertEqual(text, said[code].format(**values))
+                self.assertLessEqual(len(text), 300, words)
+                self.assertNotRegex(text, r"[{}]|https?:")
+        reasons = {"below_minimum", "venue_cash_short", "margin", "not_filled", "expired", "price_unknown",
+                   "fraction_unknown", "opposite_held", "unsupported", "not_ready"}
+        self.assertEqual(reasons - set(derive.SKIP_WORDS), {"below_minimum"})  # worded by its case
+        for reason in ("nothing_held", "unclear"):
+            self.assertNotIn("message", derive.skipped(reason))
+
+    def test_a_close_under_the_smallest_order_says_so(self):
+        with mock.patch.object(td, "inst_for", lambda name: {**inst_for(name), "minimum_amount": "0.1"}):
+            world = DutyWorld(subs=[sub(7, 1, 1000, positions=[position(PUT, -0.1)])])
+            out = self.copy(world, copy_action(verb="close", size={"basis": "position", "positionFraction": 0.5}))
+        self.assertEqual((out["reason"], world.calls("private/order")), ("below_minimum", []))
+        self.assertIn("smallest ETH option order is 0.1, and your copy's share of this close", out["message"])
+
+    def test_a_skip_for_want_of_money_says_how_much_would_follow_the_open(self):
+        small = lambda name: {**inst_for(name), "minimum_amount": "0.1"}  # ETH's own smallest order
+        part, call = {"positionKey": PUT, "collateralPct": 37}, {"positionKey": CALL}
+        share = lambda f: {"basis": "cash", "cashFraction": f}
+        cases = [  # at Derive, elsewhere, the action, the reason, what it needs and has
+            (1000, 0, {}, "below_minimum", "1200.00", "1000.00"),
+            (700, 300, {}, "below_minimum", "1200.00", "1000.00"),
+            (100, 10000, {}, "venue_cash_short", "300.00", "100.00"),
+            (100, 0, {"instrument": part, "size": share(1)}, "below_minimum", "111.00", "100.00"),
+            (5, 0, {"instrument": call, "side": "long", "size": share(0.5)}, "below_minimum", None, "5.00")]
+        with mock.patch.object(td, "inst_for", small):
+            for i, (cash, book, change, reason, need, have) in enumerate(cases):
+                act = copy_action(**change, book={"cashUsd": book})
+                out = self.copy(DutyWorld(subs=[sub(7, 1, cash)]), act, key="m:%d" % i)
+                needs, has = re.fullmatch(r"needs \$([\d.]+), has \$([\d.]+)", out["detail"]).groups()
+                self.assertEqual((out["reason"], need or needs, has), (reason, needs, have), i)
+                self.assertIn("$" + needs, out["message"])
+                self.assertIn("$" + has, out["message"])
+                # That much is enough, and a little less is not.
+                for more, status in ((float(needs), "executed"), (float(needs) * 0.98, "skipped")):
+                    got = self.copy(DutyWorld(subs=[sub(7, 1, more if reason == "venue_cash_short" else more - book)]),
+                                    act, key="m:%d:%s" % (i, status))
+                    self.assertEqual(got["status"], status, (i, more, got))
 
     def fill_on(self, world, nth):
         """Nobody takes an order before the `nth`."""

@@ -443,8 +443,9 @@ def take_open(row):
     bevo.state["opened"] = {"size": filled, "price": price, "at": pending["at"], "leverage": lev}
     bevo.state.setdefault("first_at", pending["at"])
     worth = round(filled * price, 2) if price else None
+    liq = num(position.get("liquidationPrice"))
     told = dict(size=filled, price=price, position=worth, margin=round(worth / lev, 2) if worth else None,
-                liq=num(position.get("liquidationPrice")), trade=trades_done() + 1)
+                liq=liq if liq and liq > 0 else None, trade=trades_done() + 1)
     if SIDE == "long":
         tell("opened_long", **told)
     else:

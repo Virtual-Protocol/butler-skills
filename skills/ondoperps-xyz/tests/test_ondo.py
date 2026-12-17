@@ -76,6 +76,8 @@ class FakeOndo:
         self.twap_stopped = False
         self.deposit_addresses = []
         self.fills = []
+        self.points = {}
+        self.point_seasons = 2
 
     def place(self, body):
         resting = body.get("timeInForce") == "GTC"
@@ -157,6 +159,13 @@ class FakeOndo:
                     "disabledFunctionality": {}, "cooldownPeriodSecs": 0}
         if path.startswith("/v1/perps/fills"):
             return self.fills
+        if path.startswith("/v1/points/rank?season="):
+            season = int(path.rsplit("=", 1)[1])
+            if not 1 <= season <= self.point_seasons:
+                raise mod.ApiError("bad_query_param", f"season must be 1 or {self.point_seasons}", 400)
+            return self.points.get(season, {
+                "rank": -1, "username": "example-board-name-0001", "updatedUnix": 1797382861, "totalPoints": 0,
+                "tradingPoints": 0, "alphaStratPoints": 0, "marketBoostPoints": 0, "bonusPoints": 0, "referralPoints": 0})
         if path == "/v1/perps/balance":
             return self.balance
         if path == "/v1/perps/positions":
@@ -733,6 +742,20 @@ class ForDutiesTest(OndoTest):
         self.assertEqual([self.ready(deposit="25")["status"] for _ in range(2)], ["bridging", "bridging"])
         self.assertEqual(self.ready(deposit="25")["status"], "deposit_failed")
 
+    def test_a_small_need_bridges_at_least_the_two_dollar_minimum(self):
+        # Staging, 2026-12-16: a $1.50 margin bridged $1.56 and the bridge refused it under $2.
+        self.broke()
+        self.duty_wallet(base="50")
+        self.assertEqual(self.ready(need="1.5")["status"], "bridging")
+        trade = self.butler.trades[0]
+        self.assertEqual(trade[trade.index("--amount-in") + 1], "2")
+
+    def test_a_duty_wallet_under_the_two_dollar_minimum_waits(self):
+        self.broke()
+        self.duty_wallet(base="1.8")
+        self.assertEqual(self.ready(need="1.5")["status"], "waiting_funds")
+        self.assertEqual(self.butler.trades, [])
+
     def test_a_duty_wallet_already_on_ethereum_sends_without_bridging(self):
         self.broke()
         self.duty_wallet(eth="30")
@@ -1070,6 +1093,45 @@ class DutyTest(OndoTest):
         self.ondo.main(["withdrawals"])
         self.assertEqual(len(spawned), 2)
 
+    def test_points_reads_each_season_on_the_api_key_and_a_rank_of_minus_one_is_off_the_board(self):
+        self.ondo.main(["login", "--accept-terms"])
+        self.fake.points[2] = {"rank": 812, "username": "example-board-name-0001", "updatedUnix": 1797397260,
+                               "totalPoints": 1250, "tradingPoints": 1200, "alphaStratPoints": 0, "marketBoostPoints": 0,
+                               "bonusPoints": 0, "referralPoints": 50, "volumePoints": 1150, "oiPoints": 50}
+        self.fake.calls.clear()
+        self.fake.auth.clear()
+        got = self.ondo.main(["points"])
+        self.assertEqual([c[1] for c in self.fake.calls],
+                         ["/v1/points/rank?season=1", "/v1/points/rank?season=2", "/v1/points/rank?season=3"])
+        self.assertEqual(set(self.fake.auth), {"api-key"})
+        one, two = got["seasons"]
+        self.assertEqual((one["season"], one["current"], one["rank"], one["points"]["total"]), (1, False, None, 0))
+        self.assertNotIn("volume", one["points"])
+        self.assertEqual((two["season"], two["current"], two["rank"]), (2, True, 812))
+        self.assertEqual(two["points"], {"total": 1250, "volume": 1150, "openInterest": 50, "trading": 1200,
+                                         "referral": 50, "bonus": 0, "marketBoost": 0, "alphaStrat": 0})
+        self.assertEqual(two["updatedAt"], "2026-12-16T05:01:00Z")
+        self.assertEqual(got["boardName"], "example-board-name-0001")
+
+    def test_points_picks_up_a_season_ondo_opens_and_calls_it_current(self):
+        self.ondo.main(["login", "--accept-terms"])
+        self.fake.point_seasons = 3
+        got = self.ondo.main(["points"])
+        self.assertEqual([(s["season"], s["current"]) for s in got["seasons"]], [(1, False), (2, False), (3, True)])
+        self.assertEqual(self.fake.calls[-1][1], "/v1/points/rank?season=4")
+
+    def test_points_refused_on_a_known_season_is_an_error_not_a_shorter_list(self):
+        self.ondo.main(["login", "--accept-terms"])
+        self.fake.point_seasons = 1
+        with self.assertRaises(self.ondo.ApiError):
+            self.ondo.main(["points"])
+
+    def test_points_without_an_account_reads_nothing(self):
+        got = self.ondo.main(["points"])
+        self.assertFalse(got["exists"])
+        self.assertEqual(got["login"]["action"], "open-account")
+        self.assertFalse([c for c in self.fake.calls if c[1].startswith("/v1/points")])
+
     def test_withdrawals_are_newest_first_and_only_the_last_30_days_are_kept(self):
         spawned = []
         self.ondo._spawn = spawned.append
@@ -1331,6 +1393,10 @@ class QuoteTest(OndoTest):
         self.assertIn("even if the price goes to zero", acct["positions"][0]["liquidationNote"])
         self.fake.balance["marginBalance"] = "400"
         self.assertIn("no liquidation price", self.ondo.account(OWNER)["positions"][0]["liquidationNote"])
+        self.fake.positions[0]["liquidationPrice"] = "0"
+        row = self.ondo.account(OWNER)["positions"][0]
+        self.assertIsNone(row["liquidationPrice"])
+        self.assertIn("liquidationNote", row)
         self.fake.positions[0]["liquidationPrice"] = "80"
         self.assertNotIn("liquidationNote", self.ondo.account(OWNER)["positions"][0])
 

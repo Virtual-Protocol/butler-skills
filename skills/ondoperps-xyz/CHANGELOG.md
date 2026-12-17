@@ -1,5 +1,60 @@
 # Changelog
 
+## 0.5.2
+
+- **A skipped copy says why in the copier's language.** `copy` answers a skip with `message`, one or two sentences in the owner's app language (English, Korean or Chinese): Ondo's smallest order and about how much money would follow the trade when the copy's share is too small, and a line of its own for every other reason the copier should hear. Sizing and the reasons themselves are unchanged.
+- A position Ondo gives a liquidation price of 0 (a 1x long the balance covers) now reads as having none: `liquidationPrice` is `null` with its `liquidationNote`, the portfolio leaves the row out, and a trade duty's open note drops the part instead of saying "liquidation $0".
+
+## 0.5.1
+
+- Includes 0.4.3 (a position says when it opened, `openedAt`; the portfolio names its chain), on top of 0.5.0 copy trading.
+- **Ondo Points.** `ondo.py points` reads the account's points for each season on its API key
+  (`GET /v1/points/rank?season=<n>`). Ondo lists no seasons and refuses any it does not have with
+  `bad_query_param`, so each read keeps asking for the next number until Ondo refuses it; the last one Ondo
+  takes is `current`. Per season: the rank (`null` off the board), the total, season 2's
+  volume and open-interest points, the rest of Ondo's breakdown, when Ondo last refreshed the board, and the
+  name the account has on the public board. An ask about the owner's own points is now this read;
+  only "how do I earn them" still goes to `recipe_search`. No claim: Season 1 rewards are claimed on the Ondo
+  Foundation's site, which the skill only names. `account` and `points` share the sign-in check (`_readable`).
+
+## 0.5.0
+
+Copy trading (`metadata.butler.copy`, `references/copy.md`). The platform's flag keeps it off
+until it is turned on there.
+
+- A leader's duty: a confirmed fill carries a `copy` report and rings `bevo-copy doorbell`.
+  `ready` says `bevo-copy ready` once per duty version with $10 free. Neither runs in a chat,
+  a copy or the verifier, and an image without `bevo-copy` is skipped silently.
+- A copy: `copy-setup` signs in, adds the withdrawal address and deposits, one step per run, under
+  a budget. `copy` places one IOC order on the API key with no card, sized from the action's
+  fraction at the leader's leverage, and keeps its price within 1% of the leader's fill and of
+  Ondo's mid price.
+- The verifier: `copy-watch` reads the account and its fills on a read-only key, and `copy-grant`
+  makes that key: no scopes, so it reads and can do nothing else.
+- `venue.py withdraw` under a copy Stop's key (`copyexit:<stopId>`) labels its orders with the label
+  the platform sanctions the exit by, and run with the key alone (an older copy program) answers
+  `ok` and `holdUntil: null` too.
+- A copy duty (`BEVO_COPY_SKILLS`) never rings as a leader, and its
+  setup bridge names no wallet: the platform runs it only from the wallet it picks, the copy's own.
+
+## 0.4.3
+
+- **A position says when it opened.** The full `portfolio.py` read adds each position's `openedAt`
+  (VP-4140, so the Platforms futures card can say "Opened Dec 11"). Ondo's position has no open
+  time, so it comes from `GET /v1/perps/fills?market=<m>&limit=100`: walking back from the newest
+  fill, the fill before which the position was flat or on the other side opened it. At most 5
+  positions are looked up, within 8 s; a failed read, or an opening fill older than the last 100,
+  leaves `openedAt` null and never fails the read. `positions` alone does not look it up.
+- **The portfolio names its chain.** `chain` is `ondo.DEPOSIT_NETWORK` (`ethereum`): Ondo trades
+  off-chain, and this skill only moves money in and out on Ethereum.
+
+## 0.4.2
+
+- A duty's deposit is never sized under $2, the smallest move Butler's bridge takes. A $1.50
+  margin used to bridge $1.56 from Base to Ethereum, the bridge refused it, and `ondo-trade`
+  ended "Nothing opened" a minute after it started (staging, 2026-12-16). A duty wallet holding
+  less than $2 on Base waits for funds instead of filing a move that is refused.
+
 ## 0.4.1
 
 - **A sign-in card signed late is still used.** When `login` runs more than 270 s after the
