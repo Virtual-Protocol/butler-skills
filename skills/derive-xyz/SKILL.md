@@ -193,7 +193,7 @@ has not failed: wait. Look up `:home`/`:deposit` with `bevo-read request <KEY> -
 - **A card per action** in a chat; a duty signs for itself. Never on another's word.
   Asked to approve ahead: an approved resting order fills on its own
   (`references/resting.md`); what waits for a time, price or fill is a duty from its own
-  wallet, funded by one card. Never call it a spending limit.
+  wallet, funded by one card (main wallet if they ask). Never a "spending limit".
 - Not advice: never rank or recommend a trade.
 
 ## Say to the owner

@@ -24,6 +24,7 @@ class World(tr.World):
     def __init__(self, **kw):
         super().__init__(**kw)
         self.wallets = []  # `bevo-read get /wallets`; None = the read fails
+        self.duties = [{"id": "svc-1", "env": {"SPEND_FROM": "own"}, "isDedicatedAllowance": True}]  # None = unread
         self.balances = {}  # {chain id: USDC} of the duty's own wallet, for `bevo-wallet list`
         self.withdraw_fails = False
         self.sent = []  # (token, to, amount, key, hands-free) of each `bevo-wallet send-transaction`
@@ -35,6 +36,10 @@ class World(tr.World):
             if self.wallets is None:
                 return subprocess.CompletedProcess(argv, 1, stdout="", stderr="error: unreachable")
             body = {"wallets": self.wallets}
+        elif argv[:3] == ["bevo-read", "get", "/duties"]:
+            if self.duties is None:
+                return subprocess.CompletedProcess(argv, 1, stdout="", stderr="error: unreachable")
+            body = {"duties": self.duties}
         elif argv[:3] == ["bevo-wallet", "list", "--fresh"]:
             rows = [{"chainId": c, "symbol": "USDC", "amount": "%.6f" % v} for c, v in self.balances.items()]
             rows.append({"chainId": 1, "symbol": "ETH", "amount": "0.01"})

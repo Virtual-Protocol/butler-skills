@@ -2,6 +2,10 @@
 
 ## 0.1.2
 
+- **A duty can trade from the owner's main wallet when they ask for it.** It buys, sells and closes in
+  their own Derive account, signing for itself, and every answer carries `walletScope: "main"`. Only a
+  duty Butler stored as filed on the main wallet may: one that merely lacks its own wallet is refused
+  as before. Its trades are never offered for copying (`references/duty.md`, On the main wallet).
 - **A part fill is no longer reported as a problem when only the fee made it short.** Derive charges
   its base fee once however little fills, so a small part fill inside the agreed price could end as
   "may have traded, investigate" (exit 3). The price per contract is checked as before.
