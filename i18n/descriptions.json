@@ -39,14 +39,6 @@
     "ko": "Ondo Perps에서 레버리지 무기한 선물을 거래해요, Ondo를 직접 말하거나 Ondo에만 있는 상장 전 선물(예: OpenAI, Anthropic)을 원할 때만 써요 - 마켓 둘러보기, 거래, 입금, 출금. 거래소를 말하지 않으면 acp trade를 써요.",
     "zh": "在 Ondo Perps 交易杠杆永续合约，仅在你点名 Ondo，或想要只有 Ondo 上线的上市前永续合约（如 OpenAI、Anthropic）时使用：浏览市场、交易、充值、提现。未指定交易所时用 acp trade，不用它。"
   },
-  "options-account": {
-    "ko": "종료됨: 이제 Derive, Paradex, Rysk 스킬이 플랫폼 탭의 옵션 계정을 관리한다고 한 번 알리고 끝나요.",
-    "zh": "已停用：提醒一次现在由 Derive、Paradex 和 Rysk 技能维护“平台”页上的期权账户，然后结束。"
-  },
-  "options-lifecycle": {
-    "ko": "종료됨: 이제 Derive, Paradex, Rysk 스킬이 옵션 만기 알림을 보낸다고 한 번 알리고 끝나요.",
-    "zh": "已停用：提醒一次现在由 Derive、Paradex 和 Rysk 技能发送期权到期通知，然后结束。"
-  },
   "options-order-manager": {
     "ko": "Derive 옵션 주문 하나를 자체 지갑에서 처리해 바로 체결하는 것보다 좋은 가격을 노려요: 스프레드의 절반을 아껴 주는 마켓 메이커 호가를 받거나 마크 가격에 대기 주문을 걸고, 합의한 최악의 가격은 절대 넘지 않아요.",
     "zh": "用自己的钱包执行一笔 Derive 期权订单，争取比立即成交更好的价格：接受能省下一半价差的做市商报价，或以标记价格挂单，绝不超过你同意的最差价格。"
@@ -54,10 +46,6 @@
   "options-put-delivery": {
     "ko": "매도한 Derive 또는 Paradex 풋 하나를 만기까지 지켜보고 배정되면 약속한 자산을 매수해요.",
     "zh": "跟踪一笔卖出的 Derive 或 Paradex 看跌期权直到到期，若被行权，买入其约定的资产。"
-  },
-  "options-trading": {
-    "ko": "거래소를 말하지 않은 옵션 요청을 맡아요 - Derive, Paradex, Rysk를 설명하고 해당 거래소 스킬로 넘기며, 모든 옵션 포지션을 한 번에 확인하고, 기존 옵션 작업을 정리해요.",
-    "zh": "处理未指定平台的期权请求：介绍 Derive、Paradex 和 Rysk，把请求交给对应平台的技能，一次查看所有期权持仓，并清理旧的期权任务。"
   },
   "outcome-bet": {
     "ko": "Outcome.xyz 마켓에서 한쪽을 최우선 매도가로 한 번 사고, 체결되면 끝나요.",

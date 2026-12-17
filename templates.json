@@ -19,16 +19,6 @@
       "path": "templates/index-rebalance"
     },
     {
-      "name": "options-account",
-      "path": "skills/options-trading/templates/options-account",
-      "forceUpdate": true
-    },
-    {
-      "name": "options-lifecycle",
-      "path": "skills/options-trading/templates/options-lifecycle",
-      "forceUpdate": true
-    },
-    {
       "name": "options-order-manager",
       "path": "templates/options-order-manager"
     },
