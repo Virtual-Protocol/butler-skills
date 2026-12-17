@@ -255,6 +255,38 @@ skill:
 
 A skill that supports only one of the two says which, and why, in its Limits and README.
 
+### Venue calls from the owner's country (the proxy)
+
+Some venues block or limit by IP (Polymarket's order API is geoblocked; others rate-limit
+per IP). A skill sends those calls through the proxy, which leaves from a residential IP in
+the owner's own country. The skill decides **per call**; there is no host list to update and
+no infra change for a new venue.
+
+- **Node:** `const { venueFetch } = await import(process.env.BEVO_SIGNER)`, then
+  `venueFetch(url, { needProxy: true, ...fetchInit })`. Without `needProxy` it is a plain
+  `fetch`. **Python or shell:** `bevo-proxy --stdin` (one JSON request in, JSON out; exit 0 =
+  the venue answered). Either way, list `bevo-proxy` in `requires.bins`.
+- **Proxy only what needs it:** calls the venue checks by country (its region check, login,
+  orders, withdrawals and other writes it geoblocks). Public reads (markets, prices, books)
+  go direct. Each owner has a daily byte cap, so never proxy bulk reads.
+- **No direct fallback.** A call marked `needProxy` is never retried without it, and the skill
+  never suggests a VPN or another country.
+- **No resend.** The proxy never retries a sent request. On a `ProxyError` with `sent: true` or
+  `"unknown"`, read the venue's own state before repeating a write.
+- **Map every proxy error** to a skill error with a plain hint for the owner: `proxy_disabled`,
+  `proxy_forbidden`, `proxy_unavailable` → trading is unavailable now; `proxy_country_unknown`,
+  `proxy_country_stale` → ask the owner to open the Bevo app once, then retry; `proxy_daily_cap`
+  or HTTP 429 → wait and retry once; `proxy_venue_blocked_locally` → the owner's internet
+  providers block the venue, nothing was sent; anything else → the venue could not be reached,
+  try again in a minute.
+- **Document it:** the skill's commands reference has a table of every venue call and whether
+  it goes direct or through the proxy, with the reason.
+
+Reference: `skills/butler-polymarket-web` (`scripts/lib/pm.mjs` for the calls,
+`proxySkillError` in `scripts/lib/common.mjs`, the table in `references/commands.md`). The
+runtime contract (`ProxyError`, limits, `bevo-proxy` CLI) is virtuals-agent
+`docs/skills-contract.md` § The proxy.
+
 ### Optional: `portfolio`
 
 A skill for a venue where the owner holds positions (Outcome, Polymarket, Derive, …) declares a read-only script the Butler runs to sync what the owner holds there. It is a **separate** key from `venue` — a different script with a different contract — and it does **not** require `moneyMoving`. It sits in the one-line `metadata` JSON:
