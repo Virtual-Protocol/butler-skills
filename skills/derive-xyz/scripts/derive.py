@@ -3803,6 +3803,16 @@ def withdraw(args):
     if not noted:
         out["transit_record_updated"] = False
     rail.mark_approval(state, "done", outcome=out)
+    try:
+        started = withdraw_activity(wallet, key, p, record_id, transit.operation_id_of(res))
+    except Exception:
+        started = None
+    if started:
+        out = {**out, **started}
+        try:
+            rail.mark_approval(state, "done", outcome=out)
+        except OSError:
+            pass
     return out
 
 
@@ -3820,7 +3830,15 @@ def login(args):
 
 def deposit(args):
     mode = "dry" if args.dry_run else "plan" if args.plan else "file"
-    return rail.deposit(args.amount, args.idempotency_key, mode)
+    since = int(time.time())
+    out = rail.deposit(args.amount, args.idempotency_key, mode)
+    if mode != "file":
+        return out
+    try:
+        started = deposit_activity(out, args.idempotency_key, since)
+    except Exception:
+        started = None
+    return {**out, **started} if started else out
 
 
 def home(args):
@@ -3837,6 +3855,303 @@ def deposit_sent(args):
     if not transit.note_trade(wallet, args.idempotency_key, args.trade_id):
         raise rail.Unreadable("no planned deposit under that key to note the trade on")
     return {"venue": "derive", "noted": True, "tradeId": args.trade_id}
+
+
+ACTIVITY_START_SEC = 20
+ACTIVITY_EVERY_SEC = 20
+DEPOSIT_DEADLINE_MIN = 120
+WITHDRAW_DEADLINE_MIN = 60
+WITHDRAW_EXPECT_MIN = 10
+DEPOSIT_CREDIT_SEC = 300
+CHECK_BUDGET_SEC = 30
+TX_HASH = re.compile(r"^0x[0-9a-fA-F]{64}$")
+CARD_ENDED = ("rejected", "expired", "superseded")
+LIVE_CHECKS = ("deposit-check", "withdraw-check")
+DEPOSIT_WATCHING = ("A live card follows this deposit from the owner's approval until Derive credits it: do not "
+                    "re-read `account` to wait for it. When the follow_up fires, read `account` and carry on with "
+                    "what the owner asked for next.")
+WITHDRAW_WATCHING = ("Derive has the withdrawal; it has not landed yet, and a live card follows it until it lands in "
+                     "the wallet on Ethereum. When the follow_up fires, read `account`: once it shows in "
+                     "`ethereum.usdc`, bring it home with the `:home` card as step 7 says.")
+
+
+def _last_json(text):
+    try:
+        got = json.loads(text)
+        return got if isinstance(got, dict) else {}
+    except ValueError:
+        pass
+    starts = [0] + [i + 1 for i, c in enumerate(text) if c == "\n"]
+    for at in reversed([i for i in starts if text.startswith("{", i)]):
+        try:
+            got = json.loads(text[at:])
+        except ValueError:
+            continue
+        return got if isinstance(got, dict) else {}
+    return {}
+
+
+def live_activity(ref, spec, approval, check, deadline_min, card_stage=None):
+    if rail.IN_DUTY or rail.AUTO_EXECUTE or os.environ.get("BEVO_SERVICE_ID"):
+        return None
+    try:
+        exe = shutil.which("bevo-activity")
+        if exe is None:
+            return None
+        argv = [exe, "start", "--ref", ref, "--spec", json.dumps(spec, separators=(",", ":")), *approval, "--watch",
+                *(["--card-stage", str(card_stage)] if card_stage is not None else []),
+                "--every", str(ACTIVITY_EVERY_SEC), "--deadline-min", str(deadline_min), "--", *check]
+        res = subprocess.run(argv, capture_output=True, text=True, timeout=ACTIVITY_START_SEC,
+                             stdin=subprocess.DEVNULL)
+        if res.returncode != 0:
+            return None
+        got = _last_json(res.stdout or "")
+        watch = got.get("watch")
+        if (got.get("ok") is not True or got.get("enabled") is not True or not isinstance(got.get("activityId"), str)
+                or not isinstance(watch, dict) or not isinstance(watch.get("next"), str)):
+            return None
+        return {"activityId": got["activityId"], "next": watch["next"]}
+    except Exception:
+        return None
+
+
+def _venue_label():
+    try:
+        return rail.venue_name()
+    except (OSError, ValueError, KeyError, TypeError, AttributeError):
+        return None
+
+
+def deposit_activity(out, key, since):
+    if not (isinstance(out, dict) and out.get("filed") and isinstance(out.get("trade"), dict)
+            and out.get("deposit_address") and rail.ADDRESS.match(str(out.get("wallet") or ""))):
+        return None
+    venue = _venue_label()
+    if venue is None:
+        return None
+    amount_text = ("%.2f" % float(out["amount_usd"])).rstrip("0").rstrip(".")
+    spec = {"title": {"key": "deposit", "venue": venue},
+            "stages": [{"key": "bridge", "chain": "Ethereum"}, {"key": "deposit", "venue": venue}],
+            "amount": {"amount": amount_text, "symbol": "USDC"}, "sourceLabel": "Your wallet"}
+    check = [sys.executable, os.path.abspath(__file__), "deposit-check", "--wallet", out["wallet"],
+             "--amount", amount_text, "--since", str(int(since))]
+    got = live_activity("derive:%s" % key, spec, ["--approval-key", key, "--route", "trade"], check,
+                        DEPOSIT_DEADLINE_MIN, card_stage=0)
+    if got is None:
+        return None
+    return {"liveActivity": {"activityId": got["activityId"]}, "next": DEPOSIT_WATCHING + " " + got["next"]}
+
+
+def withdraw_activity(wallet, key, p, record_id, operation_id):
+    venue = _venue_label()
+    if venue is None:
+        return None
+    spec = {"title": {"key": "withdraw", "venue": venue}, "stages": [{"key": "withdraw", "venue": venue}],
+            "expectMinutes": WITHDRAW_EXPECT_MIN, "amount": {"amount": p["amount"], "symbol": "USDC"},
+            "sourceLabel": venue, "route": {"from": venue, "to": "Your wallet on Ethereum"}}
+    check = [sys.executable, os.path.abspath(__file__), "withdraw-check", "--wallet", wallet, "--record", record_id,
+             "--amount", p["amount"], *(["--operation-id", operation_id] if operation_id else [])]
+    got = live_activity("derive:%s" % key, spec, ["--approval-key", p["tag"] + ":action", "--route", "execute"],
+                        check, WITHDRAW_DEADLINE_MIN)
+    if got is None:
+        return None
+    return {"liveActivity": {"activityId": got["activityId"]}, "next": WITHDRAW_WATCHING + " " + got["next"]}
+
+
+def _card_view():
+    try:
+        card = json.loads(os.environ.get("BEVO_ACTIVITY_CARD") or "{}")
+    except ValueError:
+        return {}
+    return card if isinstance(card, dict) else {}
+
+
+def _card_moving(card):
+    status = card.get("approvalStatus")
+    return status in ("signed", "confirmed", "failed") or (status is None and card.get("state") == "executed")
+
+
+def _card_through(card):
+    status = card.get("approvalStatus")
+    return status == "confirmed" or (status is None and card.get("state") == "executed")
+
+
+def _stage(index, state, tx=None):
+    return {"stage": {"index": index, "state": state, **({"tx": tx} if tx else {})}}
+
+
+def _eth_tx(value):
+    return {"hash": value, "chainId": rail.ETHEREUM} if isinstance(value, str) and TX_HASH.match(value) else None
+
+
+def _usdc_text(units):
+    return format((decimal.Decimal(int(units)) / decimal.Decimal(10 ** 6)).normalize(), "f")
+
+
+def _iso(at):
+    return time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime(at))
+
+
+def our_deposit(rows, sent_usd, since):
+    mine = []
+    for row in rows:
+        usd = transit._amount_usd(row)
+        at = int(row.get("timestamp") or 0) / 1000
+        if usd is not None and transit.SEND_SHARE * sent_usd <= usd <= sent_usd + 0.01 \
+                and at >= since - transit.SEND_EARLY_SEC:
+            mine.append((at, row))
+    return min(mine, key=lambda m: m[0])[1] if mine else None
+
+
+def deposit_picture(card, row, applied, amount_text, venue="Derive"):
+    status = card.get("approvalStatus")
+    if status in CARD_ENDED:
+        return {"updates": [], "final": True}
+    amount = {"amount": amount_text, "symbol": "USDC"}
+    if row is None:
+        if status == "failed":
+            return {"updates": [{**_stage(0, "failed"),
+                                 "failure": {"moneyAt": "inTransit", "moneyAtLabel": "Bridge to Ethereum",
+                                             "amount": amount, "reasonCode": "bridgeFailed"}}], "final": True}
+        if _card_through(card):
+            return {"updates": [_stage(0, "done"), _stage(1, "active")], "final": False}
+        return {"updates": [], "final": False}
+    word = row.get("status")
+    tx = _eth_tx(row.get("tx_hash"))
+    if row.get("below_min_deposit") or word in transit.DEPOSIT_UNDER_MINIMUM:
+        title = transit.FORFEITED_TITLE if row.get("below_min_deposit") else transit.UNDER_MINIMUM_TITLE
+        return {"updates": [_stage(0, "done"),
+                            {**_stage(1, "failed"),
+                             "failure": {"moneyAt": "parked", "moneyAtLabel": venue, "amount": amount,
+                                         "reasonCode": "belowMinimum", "reason": title}}], "final": True}
+    if word in transit.DEPOSIT_NEVER_ARRIVES:
+        return {"updates": [_stage(0, "done"),
+                            {**_stage(1, "failed"),
+                             "failure": {"moneyAt": "inTransit", "moneyAtLabel": venue, "amount": amount,
+                                         "reasonCode": "depositFailed",
+                                         "reason": "%s lists this deposit as %s" % (venue, word)}}], "final": True}
+    if word == "confirmed" and applied in transit.DEPOSIT_APPLIED:
+        try:
+            units = int(row.get("amount") or 0)
+        except (TypeError, ValueError):
+            units = 0
+        received = {"received": {"amount": _usdc_text(units), "symbol": "USDC"}} if units > 0 else {}
+        return {"updates": [_stage(0, "done"), {**_stage(1, "done", tx), **received}], "final": True}
+    if word in transit.DEPOSIT_WAITING or word in transit.DEPOSIT_BRIDGE_LEG:
+        picture = {"updates": [_stage(0, "done"), _stage(1, "waiting", tx)], "final": False}
+        at = int(row.get("timestamp") or 0) / 1000
+        if at > 0:
+            picture["expectBy"] = _iso(at + DEPOSIT_CREDIT_SEC)
+        return picture
+    raise Unreadable("%s lists this deposit with a status this skill does not know (%s)" % (venue, word))
+
+
+def deposit_check(wallet, amount_text, since):
+    card = _card_view()
+    if card.get("approvalStatus") in CARD_ENDED or not _card_moving(card):
+        return deposit_picture(card, None, None, amount_text)
+    sent = float(decimal.Decimal(amount_text))
+    deadline = time.time() + CHECK_BUDGET_SEC
+    try:
+        row = our_deposit(transit._pending_deposits(wallet, deadline, time.time), sent, float(since))
+        applied = None
+        if row is not None and row.get("status") == "confirmed" and not row.get("below_min_deposit") \
+                and transit._action_id(row) is not None:
+            since_ms = max(int(row.get("timestamp") or 0) - transit.ACTION_MARGIN_MS, 0)
+            applied = transit._action(transit._applied_actions(since_ms, deadline, time.time), row)[0]
+    except (transit.Failed, Refused, Unreadable, ValueError, TypeError, OSError) as exc:
+        if os.environ.get("BEVO_ACTIVITY_LAST") == "1":
+            return {"updates": [], "final": False}
+        raise Unreadable("can't check Derive deposits (%s)" % exc)
+    return deposit_picture(card, row, applied, amount_text)
+
+
+def landed_units(wallet, tx, deadline):
+    try:
+        receipt = transit._chain("eth_getTransactionReceipt", [tx], deadline, time.time)
+    except (transit.Failed, Refused, Unreadable):
+        return None
+    if not isinstance(receipt, dict) or receipt.get("status") != "0x1":
+        return None
+    pad = lambda a: "0x" + a[2:].lower().rjust(64, "0")
+    payers = {pad(a) for a in transit.PAYOUT_ADDRESSES}
+    units = 0
+    for log in receipt.get("logs") or []:
+        topics = [str(t).lower() for t in log.get("topics") or []]
+        if str(log.get("address", "")).lower() != transit.USDC.lower() or len(topics) < 3:
+            continue
+        if topics[0] != transit.TRANSFER_TOPIC or topics[1] not in payers or topics[2] != pad(wallet):
+            continue
+        try:
+            units += int(log["data"], 16)
+        except (KeyError, TypeError, ValueError):
+            continue
+    return units or None
+
+
+def withdraw_picture(landed, status, tx, received_units, amount_text, venue="Derive"):
+    hash_ = _eth_tx(tx)
+    if landed:
+        received = {"received": {"amount": _usdc_text(received_units), "symbol": "USDC"}} if received_units else {}
+        return {"updates": [{**_stage(0, "done", hash_), **received}], "final": True}
+    if status and transit._is_error(status):
+        return {"updates": [{**_stage(0, "failed"),
+                             "failure": {"moneyAt": "inTransit", "moneyAtLabel": venue,
+                                         "amount": {"amount": amount_text, "symbol": "USDC"},
+                                         "reasonCode": "withdrawFailed",
+                                         "reason": "%s marked this withdrawal %s; check the %s account before "
+                                                   "withdrawing again" % (venue, status, venue)}}], "final": True}
+    return {"updates": [_stage(0, "waiting", hash_) if hash_ else _stage(0, "active")], "final": False}
+
+
+def withdraw_check(wallet, record_id, amount_text, operation_id=None):
+    deadline = time.time() + CHECK_BUDGET_SEC
+    try:
+        moving = transit.withdrawals_in_transit(wallet, deadline=deadline)
+        item = next((i for i in moving["items"] if i.get("id") == record_id), None)
+        if item is not None:
+            landed, status, tx = bool(item.get("deliveredAt")), item.get("deriveStatus"), item.get("txHash")
+        elif operation_id:
+            row = next((r for r in transit._history(wallet) if r["op"] == operation_id), None)
+            if row is None:
+                raise Unreadable("Derive's withdrawal history does not list this withdrawal")
+            landed, status, tx = row["status"] == "Settled", row["status"], row.get("tx")
+        else:
+            raise Unreadable("this withdrawal could not be checked: %s" % (moving.get("unreadable") or "not listed"))
+    except (transit.Failed, Refused, Unreadable, KeyError, ValueError, TypeError, OSError) as exc:
+        if os.environ.get("BEVO_ACTIVITY_LAST") == "1":
+            return {"updates": [], "final": False}
+        raise Unreadable(str(exc))
+    units = landed_units(wallet, tx, deadline) if landed and _eth_tx(tx) else None
+    return withdraw_picture(landed, status, tx, units, amount_text)
+
+
+def live_check(argv):
+    parser = argparse.ArgumentParser(prog="derive.py %s" % argv[0])
+    parser.add_argument("--wallet", required=True)
+    parser.add_argument("--amount", required=True)
+    if argv[0] == "deposit-check":
+        parser.add_argument("--since", required=True, type=int)
+    else:
+        parser.add_argument("--record", required=True)
+        parser.add_argument("--operation-id")
+    args = parser.parse_args(argv[1:])
+    try:
+        if not rail.ADDRESS.match(args.wallet):
+            raise Refused("--wallet must be a 0x address")
+        wallet = rail.checksummed(args.wallet)
+        amount = decimal.Decimal(args.amount)
+        if not amount.is_finite() or amount <= 0:
+            raise Refused("--amount must be a positive USDC amount")
+        if argv[0] == "deposit-check":
+            out = deposit_check(wallet, args.amount, args.since)
+        else:
+            out = withdraw_check(wallet, args.record, args.amount, args.operation_id)
+    except (Refused, Unreadable, decimal.InvalidOperation) as exc:
+        print("error: %s" % exc, file=sys.stderr)
+        return 1
+    print(json.dumps(out))
+    return 0
 
 
 #: Read-only commands that live in their own modules; each takes the rest of the command line.
@@ -3914,6 +4229,8 @@ def main(argv=None):
     argv = sys.argv[1:] if argv is None else argv
     if argv[:1] == ["watch-balance"]:
         return watch_balance(argv)
+    if argv[:1] and argv[0] in LIVE_CHECKS:
+        return live_check(argv)
     try:
         rail.resume_watches()
     except Exception:  # noqa: BLE001 - restarting another card's run never stops this command
