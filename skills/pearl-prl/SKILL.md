@@ -1,8 +1,8 @@
 ---
 name: pearl-prl
 description: Move money in and out of Pearl - buy native PRL with USDC by way of WPRL on Ethereum and PearlBridge, or bridge PRL back to WPRL and sell it for USDC on Base.
-version: 0.1.1
-metadata: {"butler":{"moneyMoving":true,"keywords":["prl","pearl","wprl","buy prl","sell prl","bridge prl","native prl","pearl wallet","pearlbridge","wrapped pearl","get prl","cash out prl"],"requires":{"bins":["acp","bevo-read","bevo-wallet"]}}}
+version: 0.2.0
+metadata: {"butler":{"moneyMoving":true,"keywords":["prl","pearl","wprl","buy prl","sell prl","bridge prl","native prl","pearl wallet","pearlbridge","wrapped pearl","get prl","cash out prl"],"requires":{"bins":["acp","bevo-read","bevo-wallet","python3"]}}}
 ---
 
 ## When to use
@@ -103,7 +103,7 @@ see "Picking up a flow".
 4. [FIXED] Bridge it into their Pearl wallet. Money command, approval card:
 
    ```sh
-   bevo-wallet bridge-prl --wallet <PEARL_LABEL> --amount <WPRL_AMOUNT> --idempotency-key <KEY>:bridge-in
+   python3 "${BEVO_SKILLS_DIR:-$HOME/skills}/pearl-prl/scripts/bridge.py" bridge-prl --wallet <PEARL_LABEL> --amount <WPRL_AMOUNT> --idempotency-key <KEY>:bridge-in
    ```
 
    `<PEARL_LABEL>` is their Pearl wallet's label from `bevo-wallet list`.
@@ -111,7 +111,8 @@ see "Picking up a flow".
    a base-unit number, and never WPRL they held before unless they asked. Butler
    builds the approve and the burn itself against PearlBridge's quote; the card
    shows what arrives after the fee. Hand off: "Approve the bridge card below - the
-   PRL lands in your Pearl wallet some minutes after, 0.5% less than left."
+   PRL lands in your Pearl wallet some minutes after, 0.5% less than left." If the
+   script ends with a `data.next` line, do the follow_up line ending `data.next`.
 
 5. [ADAPT] If they ask, or come back to it, check the bridge with
    `bevo-read request <KEY>:bridge-in --route pearl_bridge_in` and tell them.
@@ -132,7 +133,7 @@ see "Picking up a flow".
 2. [FIXED] Bridge PRL back to WPRL. Money command, approval card:
 
    ```sh
-   bevo-wallet bridge-wprl --wallet <PEARL_LABEL> --amount <PRL_AMOUNT> --idempotency-key <KEY>:bridge-out
+   python3 "${BEVO_SKILLS_DIR:-$HOME/skills}/pearl-prl/scripts/bridge.py" bridge-wprl --wallet <PEARL_LABEL> --amount <PRL_AMOUNT> --idempotency-key <KEY>:bridge-out
    ```
 
    `<PRL_AMOUNT>` is a plain decimal, at most 8 places, below the Pearl balance
@@ -141,7 +142,8 @@ see "Picking up a flow".
    the amount, so the whole balance never fits as an `--amount`. The command prints
    what leaves the Pearl wallet and what arrives; tell the owner both. Hand off:
    "Approve the bridge card below. The WPRL lands some minutes after - tell me once
-   you've approved and I'll sell it as soon as it's there."
+   you've approved and I'll sell it as soon as it's there." If the script ends with a
+   `data.next` line, do the follow_up line ending `data.next`.
 
 3. [FIXED] When they are back, check the bridge and whether the WPRL has landed:
 
@@ -188,7 +190,10 @@ A step with a key already filed is never filed again - look it up.
 
 Reads are free - re-run `bevo-read` rather than trusting a balance from a minute ago.
 
-Trades and bridges are money commands and are **not** idempotent on their own. One
+Trades and bridges are money commands and are **not** idempotent on their own.
+`scripts/bridge.py` runs `bevo-wallet bridge-prl` / `bridge-wprl` with exactly the
+arguments it is given, then starts the live card: never type the `bevo-wallet` bridge
+command yourself. One
 `--idempotency-key` per step, and if a step's outcome is unclear **do not re-run it**
 - a retried money command can spend twice. Look it up instead:
 

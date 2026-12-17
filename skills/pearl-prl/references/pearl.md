@@ -49,6 +49,8 @@ reason not to describe either as immutable.
 ## Calling the bridge
 
 `bevo-wallet bridge-prl --wallet <Pearl wallet> --amount <wprl>` is the whole call.
+SKILL.md runs it through `scripts/bridge.py`, which passes the same arguments on and then
+starts the live card; `bridge.py check` is the card's read-only check, run by its watcher.
 The skill never builds calldata, never names the bridge contract, and never handles a
 PRL address. bevo-server does all of that, and refuses rather than improvises:
 
