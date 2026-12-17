@@ -469,5 +469,92 @@ class PlacedFrom(unittest.TestCase):
         self.assertIsNone(rail.placed_from_of(WALLET, self.NAME))
 
 
+
+class DepositLiveActivity(unittest.TestCase):
+    NEXT = "Then call follow_up with onExit pid 77."
+
+    def setUp(self):
+        self.calls = []
+        self.answer = {"ok": True, "enabled": True, "activityId": "act-9",
+                       "watch": {"pid": 77, "log": "/tmp/a.log", "next": self.NEXT}}
+        self.code, self.raises, self.found = 0, None, True
+
+        def run(argv, **kw):
+            self.calls.append(list(argv))
+            if self.raises:
+                raise self.raises
+            return subprocess.CompletedProcess(argv, self.code, stdout=json.dumps(self.answer, indent=2), stderr="")
+        fake = types.SimpleNamespace(run=run, DEVNULL=subprocess.DEVNULL, TimeoutExpired=subprocess.TimeoutExpired,
+                                     SubprocessError=subprocess.SubprocessError)
+        which = lambda name, *a, **k: "/opt/bin/bevo-activity" if name == "bevo-activity" and self.found else None
+        env = {k: v for k, v in os.environ.items() if k not in ("BEVO_SERVICE_ID", "BEVO_SKILL_DATA_DIR")}
+        for p in (mock.patch.object(derive, "subprocess", fake), mock.patch.object(derive.shutil, "which", which),
+                  mock.patch.dict(os.environ, env, clear=True)):
+            p.start()
+            self.addCleanup(p.stop)
+
+    def test_the_card_starts_right_after_the_deposit_card_is_filed(self):
+        world = World()
+        before = int(time.time())
+        code, out, err = run(world, "--amount", "25", *KEY)
+        self.assertEqual(code, 0, err)
+        self.assertEqual(len(world.trades), 1)
+        [argv] = self.calls
+        self.assertEqual(argv[:4], ["/opt/bin/bevo-activity", "start", "--ref", "derive:ot:eth:1:deposit"])
+        at = argv.index("--approval-key")
+        self.assertEqual(argv[at:at + 4], ["--approval-key", "ot:eth:1:deposit", "--route", "trade"])
+        self.assertEqual(argv[argv.index("--card-stage") + 1], "0")
+        spec = json.loads(argv[argv.index("--spec") + 1])
+        self.assertEqual(spec["title"], {"key": "deposit", "venue": "Derive"})
+        self.assertEqual(spec["stages"], [{"key": "bridge", "chain": "Ethereum"}, {"key": "deposit", "venue": "Derive"}])
+        self.assertEqual(spec["amount"], {"amount": "25", "symbol": "USDC"})
+        check = argv[argv.index("--") + 1:]
+        self.assertEqual(check[2], "deposit-check")
+        self.assertEqual(check[check.index("--wallet") + 1], rail.checksummed(WALLET))
+        self.assertEqual(check[check.index("--amount") + 1], "25")
+        self.assertGreaterEqual(int(check[check.index("--since") + 1]), before)
+        self.assertEqual(out["liveActivity"], {"activityId": "act-9"})
+        self.assertTrue(out["next"].endswith(self.NEXT))
+
+    def test_nothing_starts_before_a_deposit_card_is_filed(self):
+        world = World()
+        waiting = {"waiting_for": "signature", "sign_keys": ["a", "b"], "card_line": "two cards"}
+        with mock.patch.object(World, "prime", lambda self, wallet, mode="file": (None, waiting, None)):
+            code, out, _ = run(world, "--amount", "25", *KEY)
+        self.assertEqual((code, out["waiting_for"]), (0, "signature"))
+        for flags in (["--dry-run"], ["--plan"]):
+            run(World(), "--amount", "25", *flags, *KEY)
+        self.assertEqual(self.calls, [])
+
+    def test_a_missing_or_failing_helper_changes_nothing(self):
+        cases = [dict(found=False), dict(code=1), dict(answer={"ok": True, "enabled": False}),
+                 dict(answer={"ok": True, "enabled": False, "duty": True}),
+                 dict(raises=subprocess.TimeoutExpired("bevo-activity", 20)), dict(raises=OSError("gone"))]
+        for case in cases:
+            with self.subTest(case=case):
+                for name, value in case.items():
+                    setattr(self, name, value)
+                world = World()
+                code, out, err = run(world, "--amount", "25", *KEY)
+                self.assertEqual(code, 0, err)
+                self.assertEqual(len(world.trades), 1)
+                self.assertTrue(out["filed"])
+                self.assertNotIn("liveActivity", out)
+                self.assertNotIn("next", out)
+                self.found, self.code, self.raises = True, 0, None
+                self.answer = {"ok": True, "enabled": True, "activityId": "act-9",
+                               "watch": {"pid": 77, "log": "/tmp/a.log", "next": self.NEXT}}
+
+    def test_a_duty_starts_no_card(self):
+        other = "0x2222222222222222222222222222222222222222"
+        code, out, _ = run(World(), "--amount", "25", "--wallet", other, "--auto-execute", *KEY)
+        self.assertEqual(code, 0)
+        self.assertEqual(self.calls, [])
+        with mock.patch.dict(os.environ, {"BEVO_SERVICE_ID": "duty-1"}):
+            self.assertIsNone(derive.deposit_activity({"filed": True, "trade": {}, "deposit_address": DERIVE_DEPOSIT,
+                                                       "wallet": WALLET, "amount_usd": 25.0}, "k:deposit", 0))
+        self.assertEqual(self.calls, [])
+
+
 if __name__ == "__main__":
     unittest.main()

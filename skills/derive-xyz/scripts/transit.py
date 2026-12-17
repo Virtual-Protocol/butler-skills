@@ -769,7 +769,10 @@ def withdrawals_in_transit(address, now=time.time, account=True, deadline=None):
             out["unreadable"] = out["unreadable"] or "Derive withdrawal of $%.2f sent at %s UTC not seen on Ethereum after 1 h" % (
                 r["amountUsd"], _clock(r["at"]))
         out["usd"] += r["amountUsd"]
-        out["items"].append(_item(r, txs.get(r.get("operationId") or "")))
+        item = _item(r, txs.get(r.get("operationId") or ""))
+        if status:
+            item["deriveStatus"] = status
+        out["items"].append(item)
     _apply(key, confirmed, used, progress, settled, now, landed)
     return finish(landed)
 
