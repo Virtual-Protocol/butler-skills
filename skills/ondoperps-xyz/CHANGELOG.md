@@ -1,5 +1,18 @@
 # Changelog
 
+## 0.6.0
+
+- **A chat deposit and a chat withdrawal each show as a live activity.** `deposit.py` starts one live card
+  right after `acp trade` files the deposit card (the bridge to Ethereum, then Ondo's credit) and prints one
+  more JSON line with `liveActivity.activityId` and `next`. `confirm` starts one for a withdrawal only once
+  `/v1/withdraw` took it (one stage: Ondo pays out on Ethereum), adding `liveActivity` and `next`. With no
+  helper, a failing helper, the server flag off, or in a duty, the answers are unchanged.
+- **New read-only `deposit-check` and `withdraw-check`.** Run by the watcher only. Each makes one Ondo read on
+  the kept API key (`deposits`, or the withdrawal's status by its key) and prints the stage updates. They never
+  sign in, make a key, file a card, write the vault or the transit record.
+- **One waiter.** SKILL.md step 3: with a `liveActivity` line from `deposit.py`, do its `next` and never run
+  `wait-deposit`; without it, `wait-deposit` is unchanged. Step 9: do the follow_up line ending `next`.
+
 ## 0.5.2
 
 - **A skipped copy says why in the copier's language.** `copy` answers a skip with `message`, one or two sentences in the owner's app language (English, Korean or Chinese): Ondo's smallest order and about how much money would follow the trade when the copy's share is too small, and a line of its own for every other reason the copier should hear. Sizing and the reasons themselves are unchanged.

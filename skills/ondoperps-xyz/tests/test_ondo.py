@@ -14,6 +14,7 @@ import tempfile
 import time
 import types
 import unittest
+from unittest import mock
 
 ROOT = pathlib.Path(__file__).resolve().parents[1]
 SCRIPT = ROOT / "scripts" / "ondo.py"
@@ -78,6 +79,7 @@ class FakeOndo:
         self.fills = []
         self.points = {}
         self.point_seasons = 2
+        self.deposit_rows = []
 
     def place(self, body):
         resting = body.get("timeInForce") == "GTC"
@@ -247,6 +249,10 @@ class FakeOndo:
                     "symbol": "USDC"}
         if path == "/v1/wallet/withdrawals":
             return self.withdrawal_rows
+        if path == "/v1/wallet/deposits":
+            if isinstance(self.deposit_rows, Exception):
+                raise self.deposit_rows
+            return self.deposit_rows
         if path == "/v1/wallet/deposit_address/list":
             return [r for r in self.deposit_addresses if r["coin"] in body["coins"]
                     and r["network"] == body.get("network", r["network"])]
@@ -2353,6 +2359,402 @@ class WaitDepositTest(OndoTest):
                                     "--foreground"])
         self.assertTrue(got["log"].startswith(self.tmp.name))
         self.assertIn("follow_up with pid 4242", got["next"])
+
+
+TX = "0x" + "ab" * 32
+WATCH_NEXT = "Call follow_up with pid 4242 and do what it says."
+ENABLED = "starting\n" + json.dumps({"ok": True, "enabled": True, "activityId": "act-1", "ref": "r", "state": "active",
+                                     "stages": [], "watch": {"pid": 4242, "log": "/tmp/l", "next": WATCH_NEXT}}) + "\n"
+
+
+class LiveActivityTest(OndoTest):
+    def setUp(self):
+        super().setUp()
+        self.signed_in()
+        self.vault_cmds = []
+        vault = self.ondo._vault
+        self.ondo._vault = lambda cmd, *a, **k: (self.vault_cmds.append(cmd), vault(cmd, *a, **k))[1]
+        self.bin = os.path.join(self.tmp.name, "bin")
+        os.makedirs(self.bin)
+        self.argv_file = os.path.join(self.tmp.name, "activity-argv.json")
+        env = mock.patch.dict(os.environ, {"PATH": f"{self.bin}:{os.environ.get('PATH', '')}"})
+        env.start()
+        self.addCleanup(env.stop)
+        for name in ("BEVO_ACTIVITY_CARD", "BEVO_ACTIVITY_LAST"):
+            os.environ.pop(name, None)
+        self.since = int(time.time()) - 60
+
+    def helper(self, body=ENABLED, code=0, sleep=0):
+        path = os.path.join(self.bin, "bevo-activity")
+        with open(path, "w") as f:
+            f.write(f"#!{sys.executable}\nimport json, sys, time\n"
+                    f"open({self.argv_file!r}, 'w').write(json.dumps(sys.argv[1:]))\n"
+                    f"time.sleep({sleep})\nsys.stdout.write({body!r})\nsys.exit({code})\n")
+        os.chmod(path, 0o755)
+
+    def started_argv(self):
+        if not os.path.exists(self.argv_file):
+            return None
+        with open(self.argv_file) as f:
+            return json.load(f)
+
+    def fresh_run(self):
+        self.fake.calls.clear()
+        self.vault_cmds.clear()
+        self.butler.calls.clear()
+        self.ondo._SESSIONS.clear()
+
+    def state_files(self):
+        out = {}
+        for name in sorted(os.listdir(self.tmp.name)):
+            path = os.path.join(self.tmp.name, name)
+            if os.path.isfile(path):
+                with open(path, "rb") as f:
+                    out[name] = f.read()
+        return out
+
+    def row(self, status, size="49.6", at=None, txid=TX):
+        return {"size": size, "coin": "USDC", "status": status, "time": int((at or time.time()) * 1000), "chainId": 1,
+                "txid": txid}
+
+    def deposit_check(self, card, rows=(), last=False, amount="50"):
+        self.fake.deposit_rows = rows if isinstance(rows, Exception) else list(rows)
+        self.fresh_run()
+        env = {"BEVO_ACTIVITY_CARD": card if isinstance(card, str) else json.dumps(card)}
+        if last:
+            env["BEVO_ACTIVITY_LAST"] = "1"
+        with mock.patch.dict(os.environ, env):
+            return self.run_cli("deposit-check", "--amount", amount, "--since", str(self.since))
+
+    def deposit_cli(self, card, rows, last=False):
+        self.fake.deposit_rows = rows
+        self.fresh_run()
+        env = {"BEVO_ACTIVITY_CARD": json.dumps(card)}
+        if last:
+            env["BEVO_ACTIVITY_LAST"] = "1"
+        printed = []
+        with mock.patch.dict(os.environ, env), contextlib.redirect_stderr(io.StringIO()):
+            code = self.ondo.cli(["deposit-check", "--owner", OWNER, "--amount", "50", "--since", str(self.since)],
+                                 write=printed.append)
+        return code, json.loads(printed[-1])
+
+    def assert_no_read(self):
+        self.assertEqual(self.fake.calls, [])
+        self.assertEqual(self.vault_cmds, [])
+        self.assertEqual(self.butler.calls, [])
+
+    def assert_one_deposit_read(self):
+        self.assertEqual(self.fake.calls, [("GET", "/v1/wallet/deposits", None)])
+        self.assertEqual(self.vault_cmds, ["read"])
+        self.assertEqual(self.butler.calls, [])
+
+    def stage(self, index, state, tx=None):
+        return {"stage": {"index": index, "state": state, **({"tx": tx} if tx else {})}}
+
+    def test_d1_a_card_not_moving_reads_nothing_and_sends_nothing(self):
+        for card in ({}, "not json", "[1]", {"state": "manual", "approvalStatus": "pending"}, {"state": "manual"}):
+            with self.subTest(card=card):
+                self.assertEqual(self.deposit_check(card, [self.row("confirmed")]), {"updates": [], "final": False})
+                self.assert_no_read()
+
+    def test_d2_a_signed_card_with_no_row_yet_sends_nothing(self):
+        got = self.deposit_check({"state": "manual", "approvalStatus": "signed"})
+        self.assertEqual(got, {"updates": [], "final": False})
+        self.assert_one_deposit_read()
+
+    def test_d3_a_confirmed_or_executed_card_with_no_row_finishes_the_bridge(self):
+        for card in ({"state": "manual", "approvalStatus": "confirmed"}, {"state": "executed", "approvalStatus": None},
+                     {"state": "executed"}):
+            with self.subTest(card=card):
+                got = self.deposit_check(card)
+                self.assertEqual(got, {"updates": [self.stage(0, "done"), self.stage(1, "active")], "final": False})
+                self.assert_one_deposit_read()
+
+    def test_d4_a_pending_row_waits_with_its_tx_and_an_expected_time(self):
+        at = time.time() - 30
+        for card in ({"approvalStatus": "confirmed"}, {"approvalStatus": "signed"}, {"state": "executed"}):
+            with self.subTest(card=card):
+                got = self.deposit_check(card, [self.row("pending", at=at)])
+                self.assertEqual(got["updates"], [self.stage(0, "done"), self.stage(1, "waiting", {"hash": TX, "chainId": 1})])
+                self.assertFalse(got["final"])
+                expect = datetime.datetime.fromtimestamp(int(at * 1000) / 1000 + 600, datetime.timezone.utc)
+                self.assertEqual(got["expectBy"], expect.strftime("%Y-%m-%dT%H:%M:%SZ"))
+        got = self.deposit_check({"approvalStatus": "confirmed"}, [self.row("pending", txid="0xnew")])
+        self.assertEqual(got["updates"][1], self.stage(1, "waiting"))
+
+    def test_d5_a_credited_row_finishes_with_what_arrived_and_no_expected_time(self):
+        for status in ("confirmed", "complete", "completed", "credited", "DEPOSIT_SUCCESS"):
+            with self.subTest(status=status):
+                got = self.deposit_check({"approvalStatus": "confirmed"}, [self.row(status, size="49.60")])
+                self.assertEqual(got, {"updates": [self.stage(0, "done"),
+                                                   {**self.stage(1, "done", {"hash": TX, "chainId": 1}),
+                                                    "received": {"amount": "49.6", "symbol": "USDC"}}],
+                                       "final": True})
+        got = self.deposit_check({"approvalStatus": "signed"}, [self.row("confirmed", txid="nope")])
+        self.assertEqual(got["updates"][1]["stage"], {"index": 1, "state": "done"})
+
+    def test_d6_a_failed_row_fails_the_deposit_stage_in_transit(self):
+        got = self.deposit_check({"approvalStatus": "confirmed"}, [self.row("failed")])
+        self.assertEqual(got, {"updates": [self.stage(0, "done"),
+                                           {**self.stage(1, "failed"),
+                                            "failure": {"moneyAt": "inTransit", "moneyAtLabel": "Ondo Perps",
+                                                        "amount": {"amount": "50", "symbol": "USDC"},
+                                                        "reasonCode": "depositFailed"}}],
+                               "final": True})
+
+    def test_d7_a_failed_card_with_no_row_fails_the_bridge(self):
+        got = self.deposit_check({"state": "manual", "approvalStatus": "failed"})
+        self.assertEqual(got, {"updates": [{**self.stage(0, "failed"),
+                                            "failure": {"moneyAt": "inTransit", "moneyAtLabel": "Bridge to Ethereum",
+                                                        "amount": {"amount": "50", "symbol": "USDC"},
+                                                        "reasonCode": "bridgeFailed"}}],
+                               "final": True})
+        self.assert_one_deposit_read()
+
+    def test_d8_a_card_that_ended_reads_nothing_and_finishes(self):
+        for status in ("rejected", "expired", "superseded"):
+            with self.subTest(status=status):
+                got = self.deposit_check({"state": "manual", "approvalStatus": status}, [self.row("pending")])
+                self.assertEqual(got, {"updates": [], "final": True})
+                self.assert_no_read()
+
+    def test_d9_an_unreadable_tick_exits_1_and_never_says_failed(self):
+        for err in (self.ondo.ApiError("rate_limited", "slow down", 429), self.ondo.ApiError("unauthorized", "x", 401),
+                    self.ondo.Refused("cannot reach Ondo Perps")):
+            with self.subTest(err=str(err)):
+                code, printed = self.deposit_cli({"approvalStatus": "confirmed"}, err)
+                self.assertEqual(code, 1)
+                self.assertFalse(printed["ok"])
+                self.assertNotIn("updates", printed)
+        self.vault.items[OWNER.lower()]["session"].pop("apiKey")
+        code, _ = self.deposit_cli({"approvalStatus": "confirmed"}, [])
+        self.assertEqual(code, 1)
+        self.assertEqual(self.fake.calls, [])
+
+    def test_d10_an_unreadable_last_tick_sends_only_what_the_card_proves(self):
+        err = self.ondo.ApiError("rate_limited", "slow down", 429)
+        cases = (({"approvalStatus": "confirmed"}, [self.stage(0, "done")]),
+                 ({"state": "executed"}, [self.stage(0, "done")]),
+                 ({"approvalStatus": "signed"}, []),
+                 ({"approvalStatus": "failed"}, []))
+        for card, updates in cases:
+            with self.subTest(card=card):
+                code, printed = self.deposit_cli(card, err, last=True)
+                self.assertEqual(code, 0)
+                self.assertEqual((printed["updates"], printed["final"]), (updates, False))
+
+    def test_older_and_off_size_rows_are_not_this_deposit_and_the_oldest_match_is(self):
+        old = self.row("confirmed", at=self.since - 121, txid="0x" + "cd" * 32)
+        small = self.row("confirmed", size="5", txid="0x" + "ef" * 32)
+        big = self.row("confirmed", size="52", txid="0x" + "ef" * 32)
+        got = self.deposit_check({"approvalStatus": "confirmed"}, [old, small, big])
+        self.assertEqual(got["updates"], [self.stage(0, "done"), self.stage(1, "active")])
+        skewed = self.row("pending", at=self.since - 100)
+        later = self.row("confirmed", at=time.time(), txid="0x" + "12" * 32)
+        got = self.deposit_check({"approvalStatus": "confirmed"}, [later, skewed])
+        self.assertEqual(got["updates"][1], self.stage(1, "waiting", {"hash": TX, "chainId": 1}))
+        self.assertFalse(got["final"])
+
+    def test_the_deposit_check_never_writes_signs_or_makes_a_key(self):
+        before, sets = self.state_files(), list(self.vault.set_args)
+        for card, rows in (({"approvalStatus": "confirmed"}, [self.row("confirmed")]),
+                           ({"approvalStatus": "signed"}, [self.row("pending")]),
+                           ({"approvalStatus": "failed"}, [])):
+            self.deposit_check(card, rows)
+            self.assert_one_deposit_read()
+        self.assertEqual(self.state_files(), before)
+        self.assertEqual(self.vault.set_args, sets)
+        self.assertEqual(self.ondo.VAULT_TIMEOUT_S, self.ondo.CHECK_VAULT_S)
+
+    def withdraw_reply(self, status, txid=None):
+        self.fake.withdrawals["k_withdraw"] = {"withdrawal_id": "w1", "withdrawal_status": status,
+                                               **({"txid": txid} if txid else {})}
+
+    def withdraw_check(self, last=False):
+        self.fresh_run()
+        with mock.patch.dict(os.environ, {"BEVO_ACTIVITY_LAST": "1"} if last else {}):
+            return self.run_cli("withdraw-check", "--key", "k:withdraw", "--amount", "50")
+
+    def assert_one_withdraw_read(self):
+        self.assertEqual(self.fake.calls, [("POST", "/v1/get_withdrawal_status", {"customer_withdrawal_id": "k_withdraw"})])
+        self.assertEqual(self.vault_cmds, ["read"])
+        self.assertEqual(self.butler.calls, [])
+
+    def test_w1_w2_a_pending_withdrawal_is_active_then_waits_on_its_tx(self):
+        for status in ("pending", "WITHDRAWAL_PENDING", "processing"):
+            with self.subTest(status=status):
+                self.withdraw_reply(status)
+                self.assertEqual(self.withdraw_check(), {"updates": [self.stage(0, "active")], "final": False})
+                self.assert_one_withdraw_read()
+                self.withdraw_reply(status, TX)
+                self.assertEqual(self.withdraw_check(),
+                                 {"updates": [self.stage(0, "waiting", {"hash": TX, "chainId": 1})], "final": False})
+
+    def test_w3_a_complete_withdrawal_finishes_with_the_amount(self):
+        for status in ("complete", "completed", "success", "WITHDRAWAL_SUCCESS"):
+            with self.subTest(status=status):
+                self.withdraw_reply(status, TX)
+                self.assertEqual(self.withdraw_check(),
+                                 {"updates": [{**self.stage(0, "done", {"hash": TX, "chainId": 1}),
+                                               "received": {"amount": "50", "symbol": "USDC"}}], "final": True})
+        self.withdraw_reply("complete", "0xshort")
+        self.assertEqual(self.withdraw_check()["updates"], [{**self.stage(0, "done"),
+                                                             "received": {"amount": "50", "symbol": "USDC"}}])
+
+    def test_w4_a_failed_withdrawal_stays_in_the_account(self):
+        for status, word in (("failed", "failed"), ("failure", "failed"), ("cancelled", "cancelled"),
+                             ("canceled", "cancelled"), ("rejected", "rejected"), ("expired", "expired")):
+            with self.subTest(status=status):
+                self.withdraw_reply(status)
+                got = self.withdraw_check()
+                self.assertEqual(got, {"updates": [{**self.stage(0, "failed"), "failure": {
+                    "moneyAt": "source", "moneyAtLabel": "Ondo Perps", "amount": {"amount": "50", "symbol": "USDC"},
+                    "reasonCode": "withdrawFailed",
+                    "reason": f"Ondo marked this withdrawal {word}; it stays in the Ondo account"}}], "final": True})
+                self.assertNotIn("expectBy", got)
+
+    def test_w5_an_unknown_or_unreadable_withdrawal_exits_1_and_the_last_tick_sends_nothing(self):
+        real = self.ondo._http
+
+        def failing(err):
+            def http(method, path, body=None, **kw):
+                self.fake.calls.append((method, path, body))
+                raise err
+            return http
+        for err in (None, self.ondo.ApiError("unauthorized", "x", 401), self.ondo.ApiError("rate_limited", "x", 429),
+                    OSError("reset")):
+            with self.subTest(err=str(err)):
+                self.ondo._http = real if err is None else failing(err)
+                self.fake.withdrawals.clear()
+                with self.assertRaises((self.ondo.Refused, OSError)):
+                    self.withdraw_check()
+                self.assertEqual(self.withdraw_check(last=True), {"updates": [], "final": False})
+        self.ondo._http = real
+        self.fake.withdrawals.clear()
+        printed = []
+        with contextlib.redirect_stderr(io.StringIO()):
+            code = self.ondo.cli(["withdraw-check", "--owner", OWNER, "--key", "k:withdraw", "--amount", "50"],
+                                 write=printed.append)
+        self.assertEqual(code, 1)
+
+    def test_the_withdraw_check_never_writes_signs_or_makes_a_key(self):
+        self.withdraw_reply("complete", TX)
+        before, sets = self.state_files(), list(self.vault.set_args)
+        self.withdraw_check()
+        self.assert_one_withdraw_read()
+        self.assertEqual(self.state_files(), before)
+        self.assertEqual(self.vault.set_args, sets)
+        self.assertFalse(os.path.exists(self.ondo.WITHDRAWALS_FILE))
+
+    def test_deposit_activity_starts_one_watched_card_from_the_deposit_card(self):
+        self.helper()
+        got = self.ondo.deposit_activity(OWNER.lower(), "50", "op:1", 1800000000)
+        self.assertEqual(got, {"liveActivity": {"activityId": "act-1"},
+                               "next": self.ondo.DEPOSIT_WATCHING + " " + WATCH_NEXT})
+        argv = self.started_argv()
+        spec = json.loads(argv[4])
+        self.assertEqual(spec, {"title": {"key": "deposit", "venue": "Ondo Perps"},
+                                "stages": [{"key": "bridge", "chain": "Ethereum"},
+                                           {"key": "deposit", "venue": "Ondo Perps"}],
+                                "amount": {"amount": "50", "symbol": "USDC"}, "sourceLabel": "Your wallet"})
+        self.assertEqual(argv[:4] + argv[5:], [
+            "start", "--ref", "ondo:op:1:deposit", "--spec", "--approval-key", "op:1:deposit", "--route", "trade",
+            "--watch", "--card-stage", "0", "--every", "20", "--deadline-min", "120", "--",
+            sys.executable, str(SCRIPT), "deposit-check", "--owner", OWNER.lower(), "--amount", "50",
+            "--since", "1800000000"])
+        self.assertNotIn("expectMinutes", spec)
+        self.assertNotIn("secret", json.dumps(argv).lower())
+
+    def confirm_withdraw(self, key="k:withdraw", amount="50", another=False):
+        card = self.run_cli("withdraw", "--amount", amount, "--key", key, *(["--another"] if another else []))
+        return card, self.approve(card, key)
+
+    def test_confirm_starts_the_withdrawal_card_only_once_ondo_took_it(self):
+        self.in_book()
+        self.helper()
+        card = self.run_cli("withdraw", "--amount", "50", "--key", "k:withdraw")
+        self.assertTrue(card["needsApproval"])
+        self.assertIsNone(self.started_argv())
+        done = self.approve(card, "k:withdraw")
+        self.assertEqual(done["liveActivity"], {"activityId": "act-1"})
+        self.assertEqual(done["next"], self.ondo.WITHDRAW_WATCHING + " " + WATCH_NEXT)
+        self.assertTrue(done["next"].endswith(WATCH_NEXT))
+        self.assertEqual(len(self.fake.posts("/v1/withdraw")), 1)
+        argv = self.started_argv()
+        self.assertEqual(argv[argv.index("--ref") + 1], "ondo:k:withdraw")
+        self.assertEqual(argv[argv.index("--approval-key") + 1:argv.index("--approval-key") + 4],
+                         ["k:withdraw", "--route", "execute"])
+        self.assertNotIn("--card-stage", argv)
+        self.assertEqual(argv[argv.index("--deadline-min") + 1], "60")
+        self.assertEqual(argv[argv.index("--every") + 1], "20")
+        self.assertEqual(json.loads(argv[argv.index("--spec") + 1]), {
+            "title": {"key": "withdraw", "venue": "Ondo Perps"}, "stages": [{"key": "withdraw", "venue": "Ondo Perps"}],
+            "expectMinutes": 15, "amount": {"amount": "50", "symbol": "USDC"}, "sourceLabel": "Ondo Perps",
+            "route": {"from": "Ondo Perps", "to": "Your wallet on Ethereum"}})
+        self.assertEqual(argv[argv.index("--") + 1:], [sys.executable, str(SCRIPT), "withdraw-check", "--owner",
+                                                       OWNER.lower(), "--key", "k:withdraw", "--amount", "50"])
+
+    def test_no_start_on_the_address_card_or_a_withdraw_ondo_refused(self):
+        self.helper()
+        card = self.run_cli("withdraw", "--amount", "50", "--key", "k:withdraw")
+        waiting = self.approve(card, "k:withdraw")
+        self.assertTrue(waiting["needsApproval"])
+        self.assertNotIn("liveActivity", waiting)
+        self.assertIsNone(self.started_argv())
+        self.butler.approve(waiting)
+        real = self.ondo._http
+
+        def refusing(method, path, body=None, **kw):
+            if path == "/v1/withdraw":
+                self.fake.calls.append((method, path, body))
+                raise self.ondo.ApiError("insufficient_funds", "no", 400)
+            return real(method, path, body, **kw)
+        self.ondo._http = refusing
+        self.refused(self.approve, card, "k:withdraw")
+        self.assertIsNone(self.started_argv())
+        result = {"done": True, "withdrawalId": "w1", "status": "failed"}
+        self.assertIs(self.ondo.withdraw_activity(OWNER.lower(), "k", "50", result), result)
+        result = {"done": True, "withdrawalId": None, "status": "pending"}
+        self.assertIs(self.ondo.withdraw_activity(OWNER.lower(), "k", "50", result), result)
+        self.assertIsNone(self.started_argv())
+
+    def test_no_start_in_a_duty(self):
+        self.helper()
+        self.ondo.IN_DUTY = True
+        self.butler.auto = True
+        self.ondo.main(["login", "--accept-terms"])
+        out = self.ondo.main(["withdraw", "--amount", "50", "--key", "k:withdraw"])
+        self.assertTrue(out["done"])
+        self.assertNotIn("liveActivity", out)
+        self.assertIsNone(self.ondo.deposit_activity(OWNER.lower(), "50", "op:1", 1800000000))
+        self.assertIsNone(self.started_argv())
+
+    def test_a_failing_helper_changes_nothing_and_the_withdrawal_is_sent_once(self):
+        self.in_book()
+        self.ondo.ACTIVITY_START_S = 0.5
+        variants = (("exit 3", dict(code=3)),
+                    ("flag off", dict(body='{"ok":true,"enabled":false,"activityId":null}')),
+                    ("not json", dict(body="not-json")),
+                    ("no watch", dict(body='{"ok":true,"enabled":true,"activityId":"a"}')),
+                    ("refused", dict(body='{"ok":false,"code":"x","error":"no"}', code=1)),
+                    ("no binary", None),
+                    ("timeout", dict(sleep=5)))
+        for i, (name, fake) in enumerate(variants):
+            with self.subTest(name):
+                path = os.path.join(self.bin, "bevo-activity")
+                if os.path.exists(path):
+                    os.remove(path)
+                if fake is not None:
+                    self.helper(**fake)
+                sent = len(self.fake.posts("/v1/withdraw"))
+                _, done = self.confirm_withdraw(key=f"k:w{i}", amount="5", another=True)
+                self.assertTrue(done["done"])
+                self.assertNotIn("liveActivity", done)
+                self.assertNotIn("next", done)
+                self.assertEqual(len(self.fake.posts("/v1/withdraw")), sent + 1)
+                result = {"done": True, "withdrawalId": "w1", "status": "pending"}
+                self.assertIs(self.ondo.withdraw_activity(OWNER.lower(), "k", "5", result), result)
+                self.assertIsNone(self.ondo.deposit_activity(OWNER.lower(), "5", "op:1", 1800000000))
 
 
 if __name__ == "__main__":

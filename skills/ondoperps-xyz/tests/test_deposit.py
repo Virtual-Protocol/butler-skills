@@ -1,3 +1,5 @@
+import contextlib
+import io
 import json
 import os
 import pathlib
@@ -12,6 +14,8 @@ import deposit  # noqa: E402
 import ondo  # noqa: E402
 
 ADDRESS = "0x" + "ab" * 20
+OWNER = "0x" + "11" * 20
+ARGS = ["--amount-in", "50", "--recipient", ADDRESS, "--key", "op:1"]
 BASE = ["acp", "trade", "--token-in", "usdc", "--amount-in", "50", "--token-out", "usdc", "--chain-out", "1",
         "--recipient", ADDRESS, "--idempotency-key", "op:1:deposit"]
 
@@ -56,13 +60,19 @@ class BuildTest(unittest.TestCase):
 
 
 class MainTest(unittest.TestCase):
-    def run_main(self, argv, env, known):
+    def run_main(self, argv, env, known, started=None, acp_out="acp: card filed", acp_code=0):
+        out = io.StringIO()
         with mock.patch.dict("os.environ", env, clear=False), \
-                mock.patch.object(ondo, "_owner", return_value="0x" + "11" * 20), \
+                mock.patch.object(ondo, "_owner", return_value=OWNER), \
                 mock.patch.object(ondo, "deposit_to", return_value=known), \
-                mock.patch.object(deposit.subprocess, "run") as run:
-            run.return_value.returncode = 0
+                mock.patch.object(deposit.ondo, "deposit_activity", return_value=started) as activity, \
+                mock.patch.object(deposit.subprocess, "run") as run, \
+                contextlib.redirect_stdout(out), contextlib.redirect_stderr(io.StringIO()):
+            run.return_value.returncode = acp_code
+            run.return_value.stdout = acp_out
             code = deposit.main(argv)
+        self.printed = out.getvalue()
+        self.activity = activity
         return code, run
 
     def test_runs_the_built_command_as_separate_argv(self):
@@ -95,6 +105,43 @@ class MainTest(unittest.TestCase):
         code, run = self.run_main(["--amount-in", "50"], {}, [])
         self.assertEqual(code, 1)
         run.assert_not_called()
+
+
+    def test_a_started_live_card_adds_one_json_line_after_acps_own_output(self):
+        started = {"liveActivity": {"activityId": "act-1"}, "next": "Watching. Call follow_up with pid 4242."}
+        code, run = self.run_main(ARGS, {}, [{"chainId": 1, "address": ADDRESS}], started=started)
+        self.assertEqual(code, 0)
+        self.assertEqual(self.printed, "acp: card filed\n" + json.dumps(started) + "\n")
+        self.assertEqual(json.loads(self.printed.strip().split("\n")[-1]), started)
+        self.activity.assert_called_once()
+        owner, amount, key, since = self.activity.call_args[0]
+        self.assertEqual((owner, amount, key), (OWNER, "50", "op:1"))
+        self.assertIsInstance(since, int)
+        self.assertEqual(run.call_args[1].get("stdout"), deposit.subprocess.PIPE)
+
+    def test_no_live_card_prints_exactly_what_acp_printed(self):
+        code, _ = self.run_main(ARGS, {}, [{"chainId": 1, "address": ADDRESS}], acp_out='{"status":"ok"}\n')
+        self.assertEqual(code, 0)
+        self.assertEqual(self.printed, '{"status":"ok"}\n')
+        self.activity.assert_called_once()
+
+    def test_a_failed_acp_starts_nothing_and_keeps_its_exit_code(self):
+        code, _ = self.run_main(ARGS, {}, [{"chainId": 1, "address": ADDRESS}], acp_code=4,
+                                started={"liveActivity": {"activityId": "a"}, "next": "x"})
+        self.assertEqual(code, 4)
+        self.assertEqual(self.printed, "acp: card filed\n")
+        self.activity.assert_not_called()
+
+    def test_refused_args_start_nothing(self):
+        for argv, known in ((["--amount-in", "0", "--recipient", ADDRESS, "--key", "op:1"], []),
+                            (["--amount-in", "50"], []),
+                            (ARGS, [{"chainId": 1, "address": "0x" + "cd" * 20}])):
+            with self.subTest(argv=argv):
+                code, run = self.run_main(argv, {}, known, started={"liveActivity": {"activityId": "a"}, "next": "x"})
+                self.assertEqual(code, 1)
+                run.assert_not_called()
+                self.activity.assert_not_called()
+                self.assertEqual(self.printed, "")
 
 
 if __name__ == "__main__":

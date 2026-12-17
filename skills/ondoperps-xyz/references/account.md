@@ -65,6 +65,9 @@ After the card confirms, `deposits` shows it within seconds as `pending`, with
 bridge has delivered). `availableUsd` rises once it is `confirmed`. Until then it has not
 failed.
 
+When `deposit.py` ends with a `liveActivity` line, its live card's watcher replaces the waiter
+below: do that line's `next`, and never run `wait-deposit` for this deposit.
+
 Never start the wait before the card is `confirmed`: until the owner approves, nothing is on
 its way. Once it is, run `wait-deposit --amount <amountUsd>` with the card's amount (and
 `--trade-id <id>` when `acp trade` answered a `tradeId`). It starts a

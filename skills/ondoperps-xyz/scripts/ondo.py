@@ -59,6 +59,7 @@ MARKETS_TTL = 600
 RENEW_BEFORE = 300
 # The one script that reads the vault. It answers on a descriptor of ours, never on stdout.
 SESSION_SCRIPT = os.path.join(os.path.dirname(os.path.abspath(__file__)), "session.mjs")
+VAULT_TIMEOUT_S = 90
 API_KEY_NAME = "Butler"
 # Virtuals' builder fee, worked out as the trading bot does on Hyperliquid: PLATFORM_FEE_BPS of
 # the owner's margin, which is that over the leverage on the position, up to Ondo's cap, on an
@@ -341,7 +342,10 @@ def _butler(argv, timeout=60):
         raise Refused(f"this butler has no `{argv[0]}` command; nothing was done")
     except (OSError, subprocess.TimeoutExpired) as e:
         raise Refused(f"`{argv[0]}` did not answer ({e}); nothing is known from it")
-    text = res.stdout or ""
+    return _last_json(res.stdout or "")
+
+
+def _last_json(text):
     starts = [0] + [i + 1 for i, c in enumerate(text) if c == "\n"]
     for at in reversed([i for i in starts if text.startswith("{", i)]):
         try:
@@ -543,7 +547,8 @@ def _vault(cmd, owner, *args, send=None):
     with os.fdopen(r) as answer:
         try:
             res = subprocess.run(["node", SESSION_SCRIPT, cmd, "--owner", owner, "--fd", str(w), *args],
-                                 input=send or "", capture_output=True, text=True, timeout=90, pass_fds=(w,))
+                                 input=send or "", capture_output=True, text=True, timeout=VAULT_TIMEOUT_S,
+                                 pass_fds=(w,))
         except FileNotFoundError:
             raise Refused("this butler has no `node` command; Butler's vault cannot be reached")
         except (OSError, subprocess.TimeoutExpired) as e:
@@ -1777,6 +1782,8 @@ def confirm(owner, key, signature):
             result["position"] = _position_row(row) if row else None
         except Refused:
             result["position"] = "unread: run `account`"
+    if action == "withdraw":
+        result = withdraw_activity(owner, key, args["amount"], result)
     return result
 
 
@@ -2591,6 +2598,120 @@ def wait_deposit(owner, amount, timeout, every=WAIT_EVERY_S, now=time.time, slee
         sleep(every)
 
 
+CHECK_HTTP_S = 10
+CHECK_VAULT_S = 15
+DEPOSIT_CREDIT_S = 600
+TX_RE = re.compile(r"0x[0-9a-fA-F]{64}")
+CARD_ENDED = ("rejected", "expired", "superseded")
+DEPOSIT_DONE = ("confirmed", "complete", "credited")
+
+
+def _card_view():
+    try:
+        card = json.loads(os.environ.get("BEVO_ACTIVITY_CARD") or "{}")
+    except ValueError:
+        return {}
+    return card if isinstance(card, dict) else {}
+
+
+def _card_moving(card):
+    status = card.get("approvalStatus")
+    return status in ("signed", "confirmed", "failed") or (status is None and card.get("state") == "executed")
+
+
+def _card_through(card):
+    status = card.get("approvalStatus")
+    return status == "confirmed" or (status is None and card.get("state") == "executed")
+
+
+def _check_key(owner):
+    global VAULT_TIMEOUT_S
+    VAULT_TIMEOUT_S = CHECK_VAULT_S
+    key = _account_signed_in(owner).get("apiKey")
+    if not isinstance(key, dict) or not key.get("keyId") or not key.get("secret"):
+        raise Refused("no API key is kept for this Ondo account, so nothing can be read")
+    return key
+
+
+def _eth_tx(txid):
+    return {"hash": txid, "chainId": CHAIN_IDS["ethereum"]} if isinstance(txid, str) and TX_RE.fullmatch(txid) else None
+
+
+def _stage(index, state, tx=None):
+    return {"stage": {"index": index, "state": state, **({"tx": tx} if tx else {})}}
+
+
+def _iso(at):
+    return datetime.datetime.fromtimestamp(at, datetime.timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")
+
+
+def _row_size(row):
+    try:
+        return D(row.get("size"))
+    except Refused:
+        return None
+
+
+def deposit_picture(card, row, amount_text):
+    status = card.get("approvalStatus")
+    if status in CARD_ENDED:
+        return {"updates": [], "final": True}
+    if not _card_moving(card):
+        return {"updates": [], "final": False}
+    amount = {"amount": amount_text, "symbol": "USDC"}
+    if row is None:
+        if status == "failed":
+            return {"updates": [{**_stage(0, "failed"),
+                                 "failure": {"moneyAt": "inTransit", "moneyAtLabel": "Bridge to Ethereum",
+                                             "amount": amount, "reasonCode": "bridgeFailed"}}], "final": True}
+        if _card_through(card):
+            return {"updates": [_stage(0, "done"), _stage(1, "active")], "final": False}
+        return {"updates": [], "final": False}
+    word = transfer_status(row.get("status"))
+    tx = _eth_tx(row.get("txid"))
+    if word in DEPOSIT_DONE:
+        size = _row_size(row)
+        received = {"received": {"amount": _text(size), "symbol": "USDC"}} if size is not None and size > 0 else {}
+        return {"updates": [_stage(0, "done"), {**_stage(1, "done", tx), **received}], "final": True}
+    if word == "failed":
+        return {"updates": [_stage(0, "done"),
+                            {**_stage(1, "failed"),
+                             "failure": {"moneyAt": "inTransit", "moneyAtLabel": "Ondo Perps", "amount": amount,
+                                         "reasonCode": "depositFailed"}}], "final": True}
+    picture = {"updates": [_stage(0, "done"), _stage(1, "waiting", tx)], "final": False}
+    at = _fill_time(row.get("time"))
+    if at is not None:
+        picture["expectBy"] = _iso(at + DEPOSIT_CREDIT_S)
+    return picture
+
+
+def deposit_check(owner, amount, since):
+    last = os.environ.get("BEVO_ACTIVITY_LAST") == "1"
+    amount_text = _text(_positive(amount, "--amount"))
+    since = float(D(since, "--since"))
+    card = _card_view()
+    if card.get("approvalStatus") in CARD_ENDED or not _card_moving(card):
+        return deposit_picture(card, None, amount_text)
+    usdc = D(amount_text)
+    try:
+        key = _check_key(owner)
+        rows = _http("GET", "/v1/wallet/deposits", api_key=key, timeout=CHECK_HTTP_S) or []
+    except (Refused, OSError):
+        if not last:
+            raise
+        return {"updates": [_stage(0, "done")] if _card_through(card) else [], "final": False}
+    mine = []
+    for row in rows if isinstance(rows, list) else []:
+        if not isinstance(row, dict):
+            continue
+        size, at = _row_size(row), _fill_time(row.get("time"))
+        if (size is not None and at is not None and usdc * WAIT_MATCH[0] <= size <= usdc * WAIT_MATCH[1]
+                and at >= since - LEDGER_SKEW_S):
+            mine.append((at, row))
+    row = min(mine, key=lambda m: m[0])[1] if mine else None
+    return deposit_picture(card, row, amount_text)
+
+
 def _is_withdrawal_address(owner):
     book = (call(owner, "GET", "/v1/wallet/address_book") or {}).get("addressBook") or []
     return any(str(e.get("withdrawalAddress", "")).lower() == owner for e in book)
@@ -2650,6 +2771,82 @@ def refresh_platforms(owner):
         _spawn(["bevo-platforms", "sync", "--venue", HUB_NAME, "--wallet", checksum(owner)])
     except OSError:
         pass
+
+
+ACTIVITY_START_S = 20
+ACTIVITY_EVERY_S = 20
+DEPOSIT_DEADLINE_MIN = 120
+WITHDRAW_DEADLINE_MIN = 60
+WITHDRAW_EXPECT_MIN = 15
+DEPOSIT_WATCHING = ("A live card follows this deposit from the owner's approval until Ondo credits it: do not run "
+                    "wait-deposit for it. When the follow_up fires, read `account` and carry on with what the owner "
+                    "asked for next.")
+WITHDRAW_WATCHING = ("Ondo has the withdrawal; it has not landed yet, and a live card follows it until it does. Once "
+                     "it lands, bridge it home to Base as step 8 says.")
+
+
+def live_activity(ref, spec, approval, check, deadline_min, card_stage=None):
+    if IN_DUTY:
+        return None
+    exe = shutil.which("bevo-activity")
+    if exe is None:
+        return None
+    argv = [exe, "start", "--ref", ref, "--spec", json.dumps(spec, separators=(",", ":")), *approval, "--watch",
+            *(["--card-stage", str(card_stage)] if card_stage is not None else []),
+            "--every", str(ACTIVITY_EVERY_S), "--deadline-min", str(deadline_min), "--", *check]
+    try:
+        res = subprocess.run(argv, capture_output=True, text=True, timeout=ACTIVITY_START_S, stdin=subprocess.DEVNULL)
+        if res.returncode != 0:
+            return None
+        got = _last_json(res.stdout or "")
+        watch = got.get("watch")
+        if (got.get("ok") is not True or got.get("enabled") is not True or not isinstance(got.get("activityId"), str)
+                or not isinstance(watch, dict) or not isinstance(watch.get("next"), str)):
+            return None
+        return {"activityId": got["activityId"], "next": watch["next"]}
+    except Exception:
+        return None
+
+
+def _venue_label():
+    try:
+        return portfolio_name()
+    except (Refused, OSError, ValueError, KeyError, TypeError):
+        return None
+
+
+def deposit_activity(owner, amount_text, key, since):
+    venue = _venue_label()
+    if venue is None:
+        return None
+    spec = {"title": {"key": "deposit", "venue": venue},
+            "stages": [{"key": "bridge", "chain": "Ethereum"}, {"key": "deposit", "venue": venue}],
+            "amount": {"amount": amount_text, "symbol": "USDC"}, "sourceLabel": "Your wallet"}
+    check = [sys.executable, os.path.abspath(__file__), "deposit-check", "--owner", owner, "--amount", amount_text,
+             "--since", str(since)]
+    got = live_activity(f"ondo:{key}:deposit", spec, ["--approval-key", f"{key}:deposit", "--route", "trade"], check,
+                        DEPOSIT_DEADLINE_MIN, card_stage=0)
+    if got is None:
+        return None
+    return {"liveActivity": {"activityId": got["activityId"]}, "next": DEPOSIT_WATCHING + " " + got["next"]}
+
+
+def withdraw_activity(owner, key, amount_text, result):
+    if not result.get("withdrawalId") or transfer_status(result.get("status")) in ("failed", "cancelled"):
+        return result
+    venue = _venue_label()
+    if venue is None:
+        return result
+    spec = {"title": {"key": "withdraw", "venue": venue}, "stages": [{"key": "withdraw", "venue": venue}],
+            "expectMinutes": WITHDRAW_EXPECT_MIN, "amount": {"amount": amount_text, "symbol": "USDC"},
+            "sourceLabel": venue, "route": {"from": venue, "to": "Your wallet on Ethereum"}}
+    check = [sys.executable, os.path.abspath(__file__), "withdraw-check", "--owner", owner, "--key", key, "--amount",
+             amount_text]
+    got = live_activity(f"ondo:{key}", spec, ["--approval-key", key, "--route", "execute"], check,
+                        WITHDRAW_DEADLINE_MIN)
+    if got is None:
+        return result
+    return {**result, "liveActivity": {"activityId": got["activityId"]}, "next": WITHDRAW_WATCHING + " " + got["next"]}
 
 
 # Actions that change what the account holds, once Ondo has them.
@@ -3384,6 +3581,41 @@ def withdrawals(owner):
     return {"count": len(rows), "withdrawals": rows[:20]}
 
 
+WITHDRAW_FAILED = ("failed", "cancelled", "rejected", "expired")
+
+
+def withdraw_picture(reply, amount_text):
+    word = transfer_status(reply.get("withdrawal_status"))
+    tx = _eth_tx(reply.get("txid"))
+    amount = {"amount": amount_text, "symbol": "USDC"}
+    if word == "complete":
+        return {"updates": [{**_stage(0, "done", tx), "received": amount}], "final": True}
+    if word in WITHDRAW_FAILED:
+        return {"updates": [{**_stage(0, "failed"),
+                             "failure": {"moneyAt": "source", "moneyAtLabel": "Ondo Perps", "amount": amount,
+                                         "reasonCode": "withdrawFailed",
+                                         "reason": f"Ondo marked this withdrawal {word}; it stays in the Ondo "
+                                                   "account"}}], "final": True}
+    return {"updates": [_stage(0, "waiting", tx) if tx else _stage(0, "active")], "final": False}
+
+
+def withdraw_check(owner, key, amount):
+    last = os.environ.get("BEVO_ACTIVITY_LAST") == "1"
+    amount_text = _text(_positive(amount, "--amount"))
+    client_id = _client_id(key)
+    try:
+        api_key = _check_key(owner)
+        reply = _http("POST", "/v1/get_withdrawal_status", {"customer_withdrawal_id": client_id}, api_key=api_key,
+                      timeout=CHECK_HTTP_S)
+        if not isinstance(reply, dict) or not reply.get("withdrawal_id"):
+            raise Refused("Ondo does not know this withdrawal yet")
+    except (Refused, OSError):
+        if last:
+            return {"updates": [], "final": False}
+        raise
+    return withdraw_picture(reply, amount_text)
+
+
 WITHDRAWAL_FINAL = ("complete", "failed", "cancelled")
 # Only withdrawals this recent are compared and kept: an older one has long finished.
 WITHDRAWAL_WINDOW_S = 30 * 86400
@@ -3464,6 +3696,14 @@ def main(argv):
     wd.add_argument("--timeout", default=str(WAIT_TIMEOUT_S), help="seconds to wait at most")
     wd.add_argument("--foreground", action="store_true", help=argparse.SUPPRESS)
     wd.add_argument("--trade-id", help="the id `acp trade` answered for the deposit, when it gave one")
+    dc = sub.add_parser("deposit-check")
+    dc.add_argument("--owner", required=True)
+    dc.add_argument("--amount", required=True)
+    dc.add_argument("--since", required=True)
+    wc = sub.add_parser("withdraw-check")
+    wc.add_argument("--owner", required=True)
+    wc.add_argument("--key", required=True)
+    wc.add_argument("--amount", required=True)
     owned("login").add_argument("--accept-terms", action="store_true")
     cf = owned("confirm")
     cf.add_argument("--key", required=True)
@@ -3646,6 +3886,10 @@ def _run(a, owner):
         if a.foreground:
             return wait_deposit(owner, a.amount, a.timeout)
         return wait_deposit_start(owner, a.amount, a.timeout, a.trade_id)
+    if a.cmd == "deposit-check":
+        return deposit_check(owner, a.amount, a.since)
+    if a.cmd == "withdraw-check":
+        return withdraw_check(owner, a.key, a.amount)
     if a.cmd == "ready":
         return ready(owner, a.need, a.deposit, a.key, a.accept_terms)
     if a.cmd == "position":

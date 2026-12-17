@@ -1,8 +1,10 @@
 #!/usr/bin/env python3
+import json
 import os
 import re
 import subprocess
 import sys
+import time
 
 sys.dont_write_bytecode = True
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
@@ -31,6 +33,7 @@ def known_address(recipient):
     if recipient.lower() not in known:
         raise ondo.Refused("--recipient is not the deposit address `deposit-plan` gave this wallet; "
                            "run deposit-plan again and use its depositAddress. Nothing was sent")
+    return owner
 
 
 def main(argv):
@@ -45,15 +48,26 @@ def main(argv):
         if len(args) != 3:
             raise ondo.Refused("usage: deposit.py --amount-in <USDC> --recipient <depositAddress> --key <KEY>")
         command = build(args["--amount-in"], args["--recipient"], args["--key"])
-        known_address(args["--recipient"])
+        owner = known_address(args["--recipient"])
+        amount_text = ondo._text(ondo._positive(args["--amount-in"], "--amount-in"))
     except ondo.Refused as e:
         sys.stderr.write(f"error: {e}\n")
         return 1
+    since = int(time.time())
     try:
-        return subprocess.run(command).returncode
+        res = subprocess.run(command, stdout=subprocess.PIPE, text=True)
     except FileNotFoundError:
         sys.stderr.write("error: this butler has no `acp` command; nothing was done\n")
         return 1
+    out = res.stdout or ""
+    sys.stdout.write(out if out.endswith("\n") or not out else out + "\n")
+    sys.stdout.flush()
+    if res.returncode == 0:
+        started = ondo.deposit_activity(owner, amount_text, args["--key"], since)
+        if isinstance(started, dict):
+            print(json.dumps(started))
+            sys.stdout.flush()
+    return res.returncode
 
 
 if __name__ == "__main__":
