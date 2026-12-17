@@ -15,6 +15,9 @@
   never sign, file a card or send anything to Derive.
 - SKILL.md step 8: do the follow_up line ending `next`, if any. Step 7 no longer repeats that a withdrawal is two
   cards (its `card_line` says so), which keeps SKILL.md within its 12,000 characters.
+- Known limit: a withdrawal's card is usually started by the background run after the chat turn ended, so it
+  shows in the main chat (not a side chat), and its `next` reaches the model only on a re-run; the server's end
+  push still tells the owner.
 
 ## 0.1.2
 
