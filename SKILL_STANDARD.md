@@ -238,6 +238,23 @@ the skill's copy wins for every butler, whether it installed the skill from the 
 `templates.json` entry no skill ships is published as before. To move an old template's duties
 over, list its old refs in the skill template's `supersedes` (`["dca@16"]` → `dca@1.2.0`).
 
+### Main wallet and duty wallet
+
+A skill that trades or holds money works from **both** the owner's main wallet and a duty's own wallet. A
+duty's own wallet is the default for anything that spends. The main wallet is for an owner who asks for it,
+and for a position opened from chat, which cannot move to a duty's wallet. In a duty on the main wallet, a
+skill:
+
+- **acts as the wallet the duty was filed on.** `SPEND_FROM` is `main` in the duty's `env` in
+  `bevo-read get /duties`. A duty without that mark that lacks its wallet is refused, never run as the main
+  wallet, and an unreadable list does nothing;
+- **says so**: answers carry `walletScope: "main"`, and the duty's first note names the wallet;
+- **closes only what the duty opened or was asked to close**, never everything in the account;
+- **waits on a card under the same key** when one is filed, and never starts a background run for it;
+- **reports nothing for copying**, and says that deleting the duty closes nothing.
+
+A skill that supports only one of the two says which, and why, in its Limits and README.
+
 ### Optional: `portfolio`
 
 A skill for a venue where the owner holds positions (Outcome, Polymarket, Derive, …) declares a read-only script the Butler runs to sync what the owner holds there. It is a **separate** key from `venue` — a different script with a different contract — and it does **not** require `moneyMoving`. It sits in the one-line `metadata` JSON:

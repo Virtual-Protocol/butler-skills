@@ -631,8 +631,9 @@ STATE_DIR = os.environ.get("DERIVE_XYZ_HOME") or os.path.expanduser("~/.derive-x
 #: Where options-trading kept a key in a file before this skill: never read, only deleted.
 LEGACY_CRED_DIR = os.path.expanduser("~/.options-trading")
 SESSION_SCRIPT = os.path.join(os.path.dirname(os.path.abspath(__file__)), "session.mjs")
-#: In a duty, the vault item is labelled as a duty wallet's.
 IN_DUTY = False
+#: In a duty its owner put on their main wallet: it acts as that wallet, in their own Derive account.
+ON_MAIN = False
 VAULT_REFUSALS = {
     "signer_missing": "this Butler's vault cannot be reached (no BEVO_SIGNER); nothing was done",
     "signer_outdated": "this Butler's image cannot sign with a key kept in its vault; it must be redeployed. "
@@ -880,6 +881,19 @@ def duty_wallet():
         raise Unreadable("bevo-read get /wallets gave no wallet list")
     row = own_wallet_row(rows, service, duty_label())
     return checksummed(row["address"]) if row else None
+
+
+def duty_on_main():
+    """Whether this duty was filed to run from the owner's main wallet: the mark Butler stores on the
+    duty when they choose it. A duty that only lacks its wallet (its funding card still waiting) does
+    not carry it, so it never trades the owner's account by accident."""
+    rows = run_json(["bevo-read", "get", "/duties"], "bevo-read get /duties").get("duties")
+    if not isinstance(rows, list):
+        raise Unreadable("bevo-read get /duties gave no duty list")
+    mine = next((r for r in rows if isinstance(r, dict) and r.get("id") == os.environ.get("BEVO_SERVICE_ID")), None)
+    if mine is None:
+        raise Unreadable("this duty is not in Butler's duty list")
+    return (mine.get("env") or {}).get("SPEND_FROM") == "main" and mine.get("isDedicatedAllowance") is not True
 
 
 def send_home(key):
@@ -1247,7 +1261,7 @@ def _vault(cmd, wallet, send=None, address=None, form=None):
         argv += ["--address", address.lower()]
     if form:
         argv.append("--" + form)
-    if IN_DUTY and cmd in ("set", "keygen"):
+    if IN_DUTY and not ON_MAIN and cmd in ("set", "keygen"):
         argv.append("--duty")
     r, w = os.pipe()
     with os.fdopen(r) as answer:
@@ -1825,7 +1839,7 @@ def _alive(pid):
 def watch(out, key):
     """Start (once) the background run that finishes `out`'s card the moment the owner signs it and tells
     them the outcome, so nothing waits for Butler's next turn. `out` unchanged when it cannot start."""
-    if AUTO_EXECUTE or os.environ.get(WATCH_ENV) or not shutil.which("bevo-notify"):
+    if AUTO_EXECUTE or ON_MAIN or os.environ.get(WATCH_ENV) or not shutil.which("bevo-notify"):
         return out
     pid_path = approval_path(key)[:-5] + ".watch"
     try:
@@ -2205,7 +2219,7 @@ def envelope(code, out, why):
     """What stdout carries, in the shape a duty's `bevo.run` reads: `ok` on every answer, and a
     refusal as `{ok: false, error}` too, not only on stderr."""
     if code == 0:
-        return {"ok": True, **(out or {})}
+        return {"ok": True, **({"walletScope": "main"} if ON_MAIN else {}), **(out or {})}
     reason = (why or "").split(": ", 1)[-1]
     out = dict(out or {})
     named = out.pop("_error_code", None)
