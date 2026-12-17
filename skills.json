@@ -30,6 +30,11 @@
       "path": "skills/options-trading"
     },
     {
+      "name": "ori-guardian",
+      "repo": "https://github.com/chanathepb-netizen/butler-skill-ori-guardian",
+      "ref": "v1.0.0"
+    },
+    {
       "name": "outcome-xyz",
       "path": "skills/outcome-xyz"
     },
