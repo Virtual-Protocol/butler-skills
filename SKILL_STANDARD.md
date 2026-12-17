@@ -238,6 +238,55 @@ the skill's copy wins for every butler, whether it installed the skill from the 
 `templates.json` entry no skill ships is published as before. To move an old template's duties
 over, list its old refs in the skill template's `supersedes` (`["dca@16"]` → `dca@1.2.0`).
 
+### Main wallet and duty wallet
+
+A skill that trades or holds money works from **both** the owner's main wallet and a duty's own wallet. A
+duty's own wallet is the default for anything that spends. The main wallet is for an owner who asks for it,
+and for a position opened from chat, which cannot move to a duty's wallet. In a duty on the main wallet, a
+skill:
+
+- **acts as the wallet the duty was filed on.** `SPEND_FROM` is `main` in the duty's `env` in
+  `bevo-read get /duties`. A duty without that mark that lacks its wallet is refused, never run as the main
+  wallet, and an unreadable list does nothing;
+- **says so**: answers carry `walletScope: "main"`, and the duty's first note names the wallet;
+- **closes only what the duty opened or was asked to close**, never everything in the account;
+- **waits on a card under the same key** when one is filed, and never starts a background run for it;
+- **reports nothing for copying**, and says that deleting the duty closes nothing.
+
+A skill that supports only one of the two says which, and why, in its Limits and README.
+
+### Venue calls from the owner's country (the proxy)
+
+Some venues block or limit by IP (Polymarket's order API is geoblocked; others rate-limit
+per IP). A skill sends those calls through the proxy, which leaves from a residential IP in
+the owner's own country. The skill decides **per call**; there is no host list to update and
+no infra change for a new venue.
+
+- **Node:** `const { venueFetch } = await import(process.env.BEVO_SIGNER)`, then
+  `venueFetch(url, { needProxy: true, ...fetchInit })`. Without `needProxy` it is a plain
+  `fetch`. **Python or shell:** `bevo-proxy --stdin` (one JSON request in, JSON out; exit 0 =
+  the venue answered). Either way, list `bevo-proxy` in `requires.bins`.
+- **Proxy only what needs it:** calls the venue checks by country (its region check, login,
+  orders, withdrawals and other writes it geoblocks). Public reads (markets, prices, books)
+  go direct. Each owner has a daily byte cap, so never proxy bulk reads.
+- **No direct fallback.** A call marked `needProxy` is never retried without it, and the skill
+  never suggests a VPN or another country.
+- **No resend.** The proxy never retries a sent request. On a `ProxyError` with `sent: true` or
+  `"unknown"`, read the venue's own state before repeating a write.
+- **Map every proxy error** to a skill error with a plain hint for the owner: `proxy_disabled`,
+  `proxy_forbidden`, `proxy_unavailable` → trading is unavailable now; `proxy_country_unknown`,
+  `proxy_country_stale` → ask the owner to open the Bevo app once, then retry; `proxy_daily_cap`
+  or HTTP 429 → wait and retry once; `proxy_venue_blocked_locally` → the owner's internet
+  providers block the venue, nothing was sent; anything else → the venue could not be reached,
+  try again in a minute.
+- **Document it:** the skill's commands reference has a table of every venue call and whether
+  it goes direct or through the proxy, with the reason.
+
+Reference: `skills/butler-polymarket-web` (`scripts/lib/pm.mjs` for the calls,
+`proxySkillError` in `scripts/lib/common.mjs`, the table in `references/commands.md`). The
+runtime contract (`ProxyError`, limits, `bevo-proxy` CLI) is virtuals-agent
+`docs/skills-contract.md` § The proxy.
+
 ### Optional: `portfolio`
 
 A skill for a venue where the owner holds positions (Outcome, Polymarket, Derive, …) declares a read-only script the Butler runs to sync what the owner holds there. It is a **separate** key from `venue` — a different script with a different contract — and it does **not** require `moneyMoving`. It sits in the one-line `metadata` JSON:
@@ -453,7 +502,7 @@ A venue skill that lets other owners copy a duty trading through it declares its
 | `signalExpirySec` | optional, 30–3600: how long a copier may still act on a signal (120 when absent) |
 | `watchEverySec` | optional, 15–600: how many seconds the runtime waits between runs of `watch` |
 
-**The venue a copy leaves through.** A copyable skill declares `metadata.butler.venue` (above), and its `withdraw` runs a published script that takes `--idempotency-key`: a copy Stop runs `withdraw --all` under the key `copyexit:<stopId>`, and runs it again until it answers `empty` (or `holdUntil`). `validate.py` refuses a copyable skill whose withdraw script never reads an idempotency key. A venue id is unique across the registry and is never another listed skill's name (`validate.py --all` refuses both): the platform finds a skill's venue reports, close-out and Platforms row by the `venue.id` the index publishes, so it need not equal the skill's name.
+**The venue a copy leaves through.** A copyable skill declares `metadata.butler.venue` (above), and its `withdraw` runs a published script that takes `--idempotency-key`: a copy Stop runs `withdraw --all` under the key `copyexit:<stopId>`, and runs it again until it answers `empty` (or `holdUntil`). Its withdrawal must reach the wallet as USDC, USDT or USDG, in the contract the platform's registry holds on that chain: the platform counts only those, by contract and chain, when it checks that the money arrived. `validate.py` refuses a copyable skill whose withdraw script never reads an idempotency key. A venue id is unique across the registry and is never another listed skill's name (`validate.py --all` refuses both): the platform finds a skill's venue reports, close-out and Platforms row by the `venue.id` the index publishes, so it need not equal the skill's name.
 
 **A duty with several skills.** A published duty may run several copyable skills (one on options, another on perps, say); each must be listed with a `copy` block. A duty that trades on a skill venue and on a built-in one (Hyperliquid perps or spot, `acp trade` spot) is not copyable, for now. The platform splits a copy's funding across the skills and runs each `setup` in order with its share as `--usd`, the last without one (it takes what is left), so a `setup` never moves more than its budget, and resumes under its key with the same budget. Each action names the skill it is for. An open's `book.cashUsd` is the copy wallet's cash plus the copy's free cash on its other skills, so `copy` spends `cashFraction` × (its own free cash at the venue + `book.cashUsd`), never more than its venue holds: that fraction of the copy's whole cash. A skill whose venue cash IS the copy wallet's cash (it trades straight from the wallet) must not add `book.cashUsd` on top of it, or it counts the wallet twice. `validate.py` refuses a copyable skill whose `setup` script never mentions `--usd` (a `--usd` flag, a yargs/commander `.option('usd'`, or a Node `parseArgs` option `usd: {`); that check is evidence only, and the checklist's `setup` test below is the guard.
 

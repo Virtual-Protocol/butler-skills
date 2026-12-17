@@ -25,6 +25,7 @@ import os
 import re
 import secrets
 import shlex
+import shutil
 import subprocess
 import sys
 import threading
@@ -244,6 +245,14 @@ def _outcome(key):
     return signature if status == "confirmed" and signature else None
 
 
+def _card_filed(got):
+    """Refuses unless the unsigned answer says a card waits with the owner: a signing call that only
+    failed (a timeout) must read as a retry, never as a wallet that cannot sign by itself."""
+    if got.get("status") not in ("manual_signing_required", "pending", "pending_approval"):
+        why = got.get("error") or got.get("message") or got.get("_stderr") or got.get("status") or "no answer"
+        raise Refused(f"the card could not be filed ({str(why)[:200]}); nothing was signed")
+
+
 def _sign_now(typed, chain_id, purpose, reading, key, wait_s=CARD_WAIT_S):
     """The wallet's signature over typed data Aster takes only within a minute or so: asked for at
     once in a duty that signs by itself, else a card this run waits for. None when it was not
@@ -257,9 +266,7 @@ def _sign_now(typed, chain_id, purpose, reading, key, wait_s=CARD_WAIT_S):
         got = _butler(["bevo-wallet", "sign-typed-data", *tail, "--json"])
     if got.get("status") == "signed" and got.get("signature"):
         return got["signature"]
-    if got.get("status") not in ("manual_signing_required", "pending", "pending_approval"):
-        why = got.get("error") or got.get("message") or got.get("_stderr") or got.get("status") or "no answer"
-        raise Refused(f"the card could not be filed ({str(why)[:200]}); nothing was signed")
+    _card_filed(got)
     deadline = time.time() + (0 if IN_DUTY else wait_s)
     while time.time() < deadline:
         time.sleep(CARD_POLL_S)
@@ -882,6 +889,16 @@ def _bound(direction, best, slippage_pct, tick):
     return _floor(D(best) * (1 - slippage_pct / 100), D(tick))
 
 
+def within_bounds(price, mark, pair, buy):
+    """Aster refuses an order priced too far from its mark: the limit is brought inside that."""
+    tick = D(pair["tick"])
+    if mark is None:
+        return price
+    if buy:
+        return min(price, _floor(mark * D(pair["up"]), tick))
+    return max(price, _ceil(mark * D(pair["down"]), tick))
+
+
 def _slippage(text):
     if text is None:
         return DEFAULT_SLIPPAGE_PCT
@@ -1265,6 +1282,7 @@ def _hands_free(owner, prepared):
                    "--auto-execute"])
     if got.get("status") == "signed" and got.get("signature"):
         return confirm(owner, prepared["key"], got["signature"])
+    _card_filed(got)
     return {**prepared, "filed": True,
             "next": "This duty's wallet does not sign by itself, so its card is now with the owner: do not run "
                     "`card`. Say so and stop. Once `check` answers confirmed, run `confirm` with its "
@@ -1534,6 +1552,7 @@ def close_position(owner, symbol, size=None, slippage=None, limit=None, percent=
             raise Refused(f"nobody is quoting {name} on Aster now; nothing was sent")
         best = D(best)
         price = _bound("sell" if side == "SELL" else "buy", best, D(args["slippage"]), tick)
+        price = within_bounds(price, D(held.get("markPrice") or 0) or None, pair, side == "BUY")
         tif = "IOC"
     else:
         price, tif = D(args["limit"]), "GTC"
@@ -1686,6 +1705,80 @@ def fills(owner, market=None, limit=20):
                                         "pnlUsd": _usd(sum(D(r["pnlUsd"]) for r in rows))}}
 
 
+# ---- copy trading: what a leader's duty says, and only there ----------------------
+
+COPY_VENUE = "aster-dex"
+COPY_SCHEMA = 1
+# The least a copy deposits, and what a leader's account must hold free before it says ready.
+COPY_MIN_USD = Decimal(10)
+# Less than this is too small to swap: a copy then deposits the USDT it has.
+COPY_TOP_UP_USD = Decimal(3)
+# Set by copytrade.py: a copy's own trades are never a leader's.
+COPYING = False
+# Never a trade's wait: the runtime answers on this container's own socket.
+BEVO_COPY_TIMEOUT_S = 4
+# A `ready` the runtime could not take is asked again after this long, not on every run.
+READY_RETRY_S = 600
+
+
+def copy_duty():
+    """A copy duty's run: the runtime gives it its pinned skills in `BEVO_COPY_SKILLS`."""
+    return bool(os.environ.get("BEVO_COPY_SKILLS"))
+
+
+def leader_duty():
+    """A leader's own duty run: a duty session (a chat has none), not a copy duty, not one of
+    copytrade.py's commands, and not the platform verifier."""
+    return (os.environ.get("BEVO_SESSION_ID", "").startswith("agent:main:bevo:duty:") and not copy_duty()
+            and not COPYING and os.environ.get("BEVO_VERIFY") != "1")
+
+
+def bevo_copy(kind):
+    """`bevo-copy doorbell|ready`: the container's runtime takes it, and forwards a doorbell only for
+    a published duty. Its answer, or None on an image without the launcher; never raises."""
+    exe = shutil.which("bevo-copy")
+    if not exe:
+        return None
+    try:
+        done = subprocess.run([exe, kind], capture_output=True, text=True, timeout=BEVO_COPY_TIMEOUT_S)
+        return json.loads(done.stdout.strip().splitlines()[-1])
+    except (OSError, subprocess.SubprocessError, ValueError, IndexError):
+        return None
+
+
+def note_ready(available):
+    """A leader's duty is ready to be copied once its account holds the copy minimum free: said
+    once per duty version (publishing waits for it; a code change asks again)."""
+    if not leader_duty() or available < COPY_MIN_USD:
+        return
+    mark = os.path.join(HOME, "copy-ready-%s-%s.json" % (
+        re.sub(r"[^A-Za-z0-9-]", "", os.environ.get("BEVO_SERVICE_ID", "")),
+        re.sub(r"[^0-9]", "", os.environ.get("BEVO_DUTY_VERSION", "")) or "0"))
+    seen = _read_json(mark) or {}
+    if seen.get("sent") or time.time() - float(seen.get("tried_at") or 0) < READY_RETRY_S:
+        return
+    answer = bevo_copy("ready")
+    if answer is not None:
+        _write_private(mark, {"sent": answer.get("sent") is True, "tried_at": time.time()})
+
+
+def fill_key(owner, market, order_id, fill_id=None):
+    """A fill's key, the same whoever reads it: an order's taker fills as one, a resting order's
+    fills each on their own."""
+    return f"{COPY_VENUE}:{owner.lower()}:{market}:{order_id}" + (f":{fill_id}" if fill_id else "")
+
+
+def leader_report(owner, out):
+    """After a duty's confirmed open or close: rings the doorbell, so the verifier reads the fill
+    early, and answers the copy block it carries (its key only). None outside a leader's duty or with
+    nothing filled."""
+    filled = out.get("order") if D(out.get("filledSize") or 0) > 0 else None
+    if not leader_duty() or out.get("action") not in ("open", "close") or not filled:
+        return None
+    bevo_copy("doorbell")
+    return {"schema": COPY_SCHEMA, "idempotencyKey": fill_key(owner, filled["market"], filled["orderId"])}
+
+
 # ---- deposit ----------------------------------------------------------------------
 
 def _usdt_on_bsc(wallet):
@@ -1730,6 +1823,7 @@ def deposit(owner, amount, key):
 # ---- ready: a duty's setup and funding --------------------------------------------
 
 READY_FILE = os.path.join(HOME, "ready.json")
+WITHDRAWN_FILE = os.path.join(HOME, "withdrawn.json")
 # Aster credits a deposit in about a minute; past this, a send that never arrived is said.
 READY_CREDIT_WAIT_S = 30 * 60
 READY_DEPOSIT_OVER = Decimal("1.02")
@@ -1851,6 +1945,7 @@ def ready(owner, need, deposit_amount, key):
             mine["refreshed"] = True
             save()
             refresh_platforms(owner)
+        note_ready(available)
         return {"status": "ready", **out}
 
     sent = mine.get("sent")
@@ -1882,8 +1977,14 @@ def ready(owner, need, deposit_amount, key):
         return {"status": "depositing", "why": "BNB Chain could not be read; the next check tries again", **out}
     usdt = _floor(usdt, Decimal("0.01"))
     bridge = mine.get("bridge")
-    if usdt >= min(amount, Decimal(1)) and (usdt >= amount or not bridge or
-                                            _ledger_fate(bridge["key"], "trade", since=bridge["at"]) == "executed"):
+    if bridge:
+        # USDT the wallet held before the move does not say that the move has landed.
+        landed = usdt >= D(str(bridge.get("had") or 0)) + min(amount, Decimal(1)) and (
+            _ledger_fate(bridge["key"], "trade", since=bridge["at"]) == "executed")
+    else:
+        # A copy deposits once, so what its wallet already holds in USDT is topped up first.
+        landed = not COPYING or amount - usdt < COPY_TOP_UP_USD
+    if usdt >= min(amount, Decimal(1)) and (usdt >= amount or landed):
         send = min(amount, usdt)
         send_key = _money_key(owner, key, "deposit", attempt)
         args = ["--chain-id", str(BSC_CHAIN), "--to", BSC_USDT, "--data", _transfer_data(send),
@@ -1917,11 +2018,13 @@ def ready(owner, need, deposit_amount, key):
     base = _usdc_on(wallet, 8453)
     if base < 1:
         return {"status": "waiting_funds", **out}
-    move = min(_ceil(amount * Decimal("1.01"), Decimal("0.01")), base)
+    # A copy's budget is the most that may leave its wallet, so its move's cost comes out of it.
+    move = min(amount - usdt if COPYING else _ceil(amount * Decimal("1.01"), Decimal("0.01")), base)
     bridge_key = _money_key(owner, key, "bridge", attempt)
     trade = ["acp", "trade", "--token-in", "usdc", "--amount-in", _text(move), "--token-out", "usdt",
              "--chain-in", "8453", "--chain-out", str(BSC_CHAIN), "--idempotency-key", bridge_key]
-    if wallet and wallet.get("walletId"):
+    # The platform runs a copy's move only from the wallet it picks itself, the copy's own.
+    if wallet and wallet.get("walletId") and not (COPYING or copy_duty()):
         trade += ["--wallet", str(wallet["walletId"])]
     got = _butler(trade, timeout=300)
     if not got or set(got) == {"_stderr"}:
@@ -1943,7 +2046,8 @@ def ready(owner, need, deposit_amount, key):
     if verdict == "refused":
         save()
         return {"status": "deposit_failed", "why": _why(got, "the move to BNB Chain was refused"), **out}
-    mine["bridge"] = {"key": bridge_key, "amount": float(move), "at": time.time()}
+    mine["bridge"] = {"key": bridge_key, "amount": float(move), "at": time.time(),
+                      **({"had": float(usdt)} if COPYING else {})}
     save()
     return {"status": "deposit_card" if got.get("status") == "manual_signing_required" else "bridging", **out}
 
@@ -1994,6 +2098,12 @@ def withdraw(owner, amount, key):
     return out
 
 
+def _note_withdrawal(row):
+    """Kept a day, so a close-out waits for the money to land, whoever sent it."""
+    rows = [r for r in _read_json(WITHDRAWN_FILE) or [] if time.time() - float(r["at"]) < 86400]
+    _write_private(WITHDRAWN_FILE, rows + [row])
+
+
 def _confirm_withdraw(owner, key, signature, pending, path):
     if pending.get("withdrawId"):
         return {"done": True, "replayed": True, "action": "withdraw", "withdrawId": pending["withdrawId"],
@@ -2030,6 +2140,8 @@ def _confirm_withdraw(owner, key, signature, pending, path):
         raise Refused("the second signature is not this wallet's over the withdrawal; nothing was sent")
     got = _http("POST", CHAIN_API + "/aster-chain/v3/perp/user-withdraw", msg + "&" + s.query([("signature", second)]))
     wid, tx = str(got.get("withdrawId") or ""), got.get("hash")
+    _note_withdrawal({"owner": owner, "id": wid, "hash": tx, "amount": action["amount"], "receive": receive,
+                      "at": time.time()})
     _write_private(path, {**pending, "attempts": attempt, "withdrawId": wid, "hash": tx})
     os.remove(path)
     return {"done": True, "action": "withdraw", "withdrawId": wid, "hash": tx, "amountUsdt": action["amount"],
@@ -2140,6 +2252,9 @@ def main(argv):
         out = _hands_free(owner, out)
     if out.get("done") and out.get("action") in BALANCE_ACTIONS and not out.get("replayed"):
         refresh_platforms(owner)
+        report = leader_report(owner, out)
+        if report:
+            out["copy"] = report
     return out
 
 
@@ -2205,5 +2320,11 @@ def cli(argv, write=print):
     return 0
 
 
+COPY_COMMANDS = ("copy-setup", "copy", "copy-watch", "copy-grant")
+
 if __name__ == "__main__":
+    if sys.argv[1:2] and sys.argv[1] in COPY_COMMANDS:
+        # The copy contract runs every command through the entry script; they live in copytrade.py.
+        import copytrade
+        sys.exit(copytrade.cli(sys.argv[1:]))
     sys.exit(cli(sys.argv[1:]))

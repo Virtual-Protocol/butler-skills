@@ -104,6 +104,8 @@ class FakeAster:
                 raise aster.ApiError(-2011, "Unknown order sent.", 400)
             self.orders.remove(mine[0])
             return {**mine[0], "status": "CANCELED"}
+        if path == "/fapi/v3/aster/deposit-withdraw-history":
+            return []
         if method == "GET" and path == "/fapi/v3/exchangeInfo":
             return {"symbols": SYMBOLS}
         if method == "GET" and path == "/fapi/v3/ticker/bookTicker":
@@ -171,7 +173,7 @@ class Butler:
 
 
 PATCHED = ("_http", "_vault", "_butler", "_sign_now", "IN_DUTY", "HOME", "SCRATCH_DIR", "MARKETS_FILE",
-           "ORDERS_FILE", "LOCK_FILE")
+           "ORDERS_FILE", "LOCK_FILE", "READY_FILE", "WITHDRAWN_FILE")
 
 
 class AsterTest(unittest.TestCase):
@@ -184,7 +186,7 @@ class AsterTest(unittest.TestCase):
         self.addCleanup(lambda: setattr(aster.time, "sleep", sleep))
         aster.time.sleep = lambda secs: None
         aster.HOME = aster.SCRATCH_DIR = tmp.name
-        for name in ("MARKETS_FILE", "ORDERS_FILE", "LOCK_FILE"):
+        for name in ("MARKETS_FILE", "ORDERS_FILE", "LOCK_FILE", "READY_FILE", "WITHDRAWN_FILE"):
             setattr(aster, name, os.path.join(tmp.name, os.path.basename(getattr(aster, name))))
         aster._CREDS.clear()
         self.addCleanup(aster._CREDS.clear)
@@ -269,7 +271,15 @@ class ReadTest(AsterTest):
                          (True, "done", 152.4, 101.25))
         self.assertEqual((len(got["data"]["positions"]), len(got["data"]["orders"])), (1, 2))
         self.assertEqual([(m, p) for m, p, _, _ in self.fake.calls],
-                         [("GET", "/fapi/v3/account"), ("GET", "/fapi/v3/positionRisk"), ("GET", "/fapi/v3/openOrders")])
+                         [("GET", "/fapi/v3/account"), ("GET", "/fapi/v3/positionRisk"), ("GET", "/fapi/v3/openOrders"),
+                          # The close-out view adds Aster's fee and what is on its way, never a second read of these.
+                          ("GET", "/aster-chain/v3/withdraw/estimateFee"),
+                          ("POST", "/fapi/v3/aster/deposit-withdraw-history")])
+        self.assertEqual(got["closeOut"]["positions"][0] | {"title": None}, {
+            "key": "BTCUSDT", "title": None, "valueUsd": 61.92, "closable": True, "size": -0.003,
+            "entryPrice": 100000.0, "fairPrice": 99200.0, "fairSource": "mark", "closePrice": None,
+            "expiresAt": None})
+        self.assertEqual((got["closeOut"]["held"], got["closeOut"]["holdUntil"]), ([], None))
         self.assertTrue(all(t <= portfolio.TIMEOUT for *_, t in self.fake.calls))
         self.assertEqual((self.vault.calls, self.butler.calls, aster._http), ([("read", WALLET)], [], real_http))
 
@@ -285,6 +295,22 @@ class ReadTest(AsterTest):
         self.assertEqual(self.run_main(), {"ok": True, "status": "not_used"})
         self.fake.fail["/fapi/v3/positionRisk"] = NOT_DEPOSITED
         self.assertEqual(self.run_main(["positions", "--address", WALLET]), {"ok": True, "status": "not_used"})
+
+    def test_a_first_deposit_still_landing_is_not_an_empty_account(self):
+        self.fake.fail["/fapi/v3/account"] = NOT_DEPOSITED
+        sent = {"sent": {"amount": "24", "at": time.time() - 30}}
+        aster._write_private(aster.READY_FILE, {f"{WALLET}:duty": sent})
+        got = self.run_main()
+        self.assertEqual((got["status"], got["data"]["valueUsd"], got["closeOut"]["inTransitUsd"]), ("done", 0, 24.0))
+        self.assertEqual((got["closeOut"]["held"], got["closeOut"]["holdUntil"]), ([], None))
+        sent["sent"]["at"] -= aster.READY_CREDIT_WAIT_S
+        aster._write_private(aster.READY_FILE, {f"{WALLET}:duty": sent})
+        self.assertEqual(self.run_main(), {"ok": True, "status": "not_used"})
+
+    def test_a_close_out_that_cannot_be_read_is_left_to_precheck(self):
+        self.fake.fail["/fapi/v3/aster/deposit-withdraw-history"] = aster.ApiError(-1001, "down", 500)
+        got = self.run_main()
+        self.assertEqual((got["status"], "closeOut" in got), ("done", False))
 
     def test_a_key_aster_refuses_or_that_ran_out_is_no_credential(self):
         for fail in (aster.ApiError(-2015, "Invalid API-key, IP, or permissions for action", 401),

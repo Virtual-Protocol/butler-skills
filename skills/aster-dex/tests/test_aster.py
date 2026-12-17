@@ -506,7 +506,7 @@ class AsterTest(unittest.TestCase):
         a = self.a = load(self.home)
         a.HOME = self.home
         for name, file in (("MARKETS_FILE", "markets.json"), ("BRACKETS_FILE", "brackets.json"),
-                           ("ORDERS_FILE", "orders.json"), ("LOCK_FILE", ".lock"), ("READY_FILE", "ready.json"),
+                           ("ORDERS_FILE", "orders.json"), ("LOCK_FILE", ".lock"), ("READY_FILE", "ready.json"), ("WITHDRAWN_FILE", "withdrawn.json"),
                            ("SIGNER_FILE", "signer.json")):
             setattr(a, name, os.path.join(self.home, file))
         a.SCRATCH_DIR = self.home
@@ -1006,6 +1006,15 @@ class DutyCardTest(AsterTest):
         self.assertIn("d1:open:0", self.butler.cards)
         self.assertEqual(self.posts("/fapi/v3/order"), [])
         self.assertEqual(self.platforms, [])
+
+    def test_a_signing_call_that_only_failed_is_refused_to_retry_not_read_as_a_card(self):
+        self.butler.sign_answer = lambda argv: {"error": "The signature failed; nothing was signed", "code": "SIGN_FAILED"}
+        argv = ["open", "--market", "BTC", "--side", "long", "--size", "0.02", "--worst-price", "100500",
+                "--leverage", "10", "--key", "d1:open:0"]
+        self.assertIn("nothing was signed", self.refused(self.a.main, argv))
+        self.assertEqual(self.posts("/fapi/v3/order"), [])
+        self.butler.sign_answer, self.butler.auto = None, True
+        self.assertEqual(self.a.main(argv)["outcome"], "filled")
 
 
 class OpenTest(AsterTest):

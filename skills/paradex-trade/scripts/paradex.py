@@ -770,6 +770,28 @@ FREE_WALLET_ONLY_OUT = ("refused: for another Butler wallet a chat only brings m
                         "withdraw); nothing was filed")
 
 
+DUTY_ON_MAIN = ("refused: this duty signs with the owner's main wallet, and Paradex runs in a duty only from the "
+                "duty's own wallet; nothing was done. File it with its own wallet")
+DUTY_OTHER_WALLET = "refused: this duty signs with its own wallet %s, not %s; leave --wallet out. Nothing was done"
+
+
+def own_wallet(args):
+    """In a duty's run, act as the wallet Butler says signs there, hands-free: the refusal, or None. Its
+    teardown is left alone: the Butler pinned that run to the wallet it empties."""
+    if args.wallet and rail.pinned_to(args.wallet):
+        return None
+    signer = rail.duty_signer()
+    if signer is None:
+        return None
+    address, scope = signer
+    if scope == "main":
+        return DUTY_ON_MAIN
+    if args.wallet and args.wallet.lower() != address.lower():
+        return DUTY_OTHER_WALLET % (address, args.wallet)
+    args.wallet, args.auto_execute = address, True
+    return None
+
+
 def other_wallet(op, ref):
     """For `--wallet` in a chat: (its address, its id) for a free Butler wallet, or the refusal."""
     if not ref:
@@ -812,7 +834,7 @@ def main(argv=None):
     parser = rail.Parser(prog="paradex.py", description=__doc__.split("\n")[0],
                                      epilog="Also: %s (read-only)." % ", ".join(sorted(READS)))
     sub = parser.add_subparsers(dest="op", required=True)
-    # A duty trading from its own Butler wallet passes both, on every command.
+    # A duty needs neither: it acts as the wallet Butler says signs there (`own_wallet`).
     common = argparse.ArgumentParser(add_help=False)
     common.add_argument("--wallet", help="a Butler wallet other than the main one: a duty's own (with --auto-execute), "
                         "or in a chat a free one, by its label, id or address")
@@ -851,6 +873,12 @@ def main(argv=None):
     how.add_argument("--all", action="store_true", help="every free USDC, to the last unit")
     p.add_argument("--idempotency-key", required=True)
     args = parser.parse_args(argv)
+    try:
+        why = own_wallet(args)
+    except (Refused, Unreadable) as exc:
+        return rail.refuse(1, "error: %s" % exc)
+    if why:
+        return rail.refuse(2, why)
     rail.AUTO_EXECUTE = args.auto_execute
     rail.IN_DUTY = args.auto_execute
     op = "setup" if args.op == "login" else args.op

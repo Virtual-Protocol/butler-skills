@@ -28,6 +28,53 @@ fix the owner's other duties, orders or cards, even a failing one or a card stil
 and never copy how an earlier duty was filed. When one bears on the money (a waiting card
 holds part of the free USDC), say so in one line; touch it only when they ask.
 
+## On the main wallet
+
+A duty's own wallet is the default. File one on the main wallet only when the owner asks for it in
+their own words ("use my main wallet", "sell the call I already hold"): an option they bought from
+chat sits in their own Derive account and cannot move to a duty's wallet, so only such a duty can
+sell it. § Your first reply's money questions do not apply: it trades with what is free in their
+Derive account. Say before filing, in one reply:
+
+- it trades in their own Derive account, next to what they trade from chat, and signs each order
+  itself, without a card;
+- the most it may spend, or the least it accepts, and how many times it trades: they give each
+  figure, and none is filled in for them;
+- deleting it sells nothing: what it holds stays in their account.
+
+`make_duty.py` builds only duties with their own wallet, so write this one's code (the duty-code
+skill) and file it with `"wallet": "main"`, `"movesFunds": true` and `spec` in their own words,
+the main wallet included: Butler refuses `"main"` without them. Its code:
+
+- runs `derive.py buy`, `open`, `close` or `cancel` with the quote's bound and a key made of
+  `bevo.SERVICE_ID` and a count, never a timestamp. While the answer has `waiting_for`, it runs the
+  same command again under the same key. Exit codes: § What comes back;
+- says in its first note that it trades from their main wallet (`walletScope` is `main`);
+- closes only what it opened, or the option and size they named, kept in `bevo.state`; never
+  everything the account holds;
+- never deposits unless they asked: a deposit from the main wallet is always a card.
+
+```python
+def derive(*args):
+    for _ in range(4):
+        r = bevo.run([sys.executable, P["DERIVE_SCRIPTS"] + "/derive.py", *args], timeout=240)
+        data = r.data if isinstance(r.data, dict) else {}
+        if r.exit_code != 0 or not data.get("waiting_for"):
+            break
+        bevo.sleep(3)
+    return r.exit_code, data, r.message
+
+
+code, out, why = derive("close", "--instrument", P["INSTRUMENT"], "--size", str(P["SIZE"]), "--min-proceeds",
+                        str(P["MIN_PROCEEDS"]), "--idempotency-key", "sell:%s:%d" % (bevo.SERVICE_ID, S.get("n", 0)))
+if out.get("walletScope") == "main" and not S.get("told"):
+    S["told"] = True
+    bevo.notify("This duty trades from your main wallet, in your own Derive account.")
+```
+
+After exit 2 the next try is a new count; after exit 3 it stops with `bevo.fail`. A part fill
+leaves `filled_size` under `--size`: count it, and sell only the rest. Its trades cannot be copied.
+
 ## Old options duties
 
 The `options-trading` skill filed duties of its own before this skill existed. Each time
@@ -69,7 +116,8 @@ rule:
 
 1. **Its own wallet,** said, not asked: "It trades from a wallet of its own, funded by
    one card, so it trades the moment it fires with no card for you to approve." A duty
-   that trades always runs from its own wallet; never offer the AI Wallet for it.
+   that trades runs from its own wallet unless they asked for the main one (§ On the main
+   wallet); never offer the AI Wallet for it.
 2. **How much to set aside for it, in total,** asked in these words: "How much do you
    want to set aside for this duty in total?" One dollar figure the duty works with for
    every trade it makes; never "per put" or "per trade" in its place (each trade's size
@@ -87,7 +135,7 @@ place of asking, and say what § Where the money is finds about it.
 
 ### Why its own wallet
 
-A duty that trades always runs from its own wallet: it deposits on the venue itself; its
+Unless the owner asks for the main wallet, a duty that trades runs from its own: it deposits on the venue itself; its
 money has its own account and Platforms row, apart from the owner's; and it can be copied.
 When they want a card for every trade, or set aside less than $11 (the venue's minimum
 deposit), trade it in chat instead.

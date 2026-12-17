@@ -1495,12 +1495,15 @@ def execute_trade(trader, state):
         rail.watch_balance(trader.wallet, order=resting["order_id"], until=p["expiry_sec"])
     problem = None
     book_route = route != "rfq"
+    # Derive's base fee is charged once, however little fills, so a part fill is short of its share by this.
+    whole_fee = num(inst.get("base_fee")) * max(0.0, 1 - filled / size)
     if side == "sell":
         out["net_usd"] = round(gross - fee, 2)
         floor = intent.get("min_premium") if intent["op"] == "open" else intent.get("min_proceeds")
         if book_route and filled > 0 and gross / filled + 1e-6 < num(plan["limit_price"]):
             problem = "sold at $%.4f per contract, under the approved %s" % (gross / filled, plan["limit_price"])
-        elif route in ("ioc", "market", "rfq") and floor is not None and gross - fee + 0.01 < floor * (filled / size):
+        elif route in ("ioc", "market", "rfq") and floor is not None \
+                and gross - fee + 0.01 < floor * (filled / size) - whole_fee:
             problem = "sold for $%.2f net, under the approved minimum" % (gross - fee)
         if intent["op"] == "open":
             pct = intent.get("collateral_pct", FULL_COVER_PCT)
@@ -1513,7 +1516,7 @@ def execute_trade(trader, state):
         if book_route and filled > 0 and gross / filled > num(plan["limit_price"]) + 1e-6:
             problem = "bought at $%.4f per contract, over the approved %s" % (gross / filled, plan["limit_price"])
         elif route in ("ioc", "market", "rfq") and intent.get("max_cost") is not None \
-                and gross + fee > intent["max_cost"] * (filled / size) + 0.01:
+                and gross + fee > intent["max_cost"] * (filled / size) + whole_fee + 0.01:
             problem = "bought for $%.2f including fees, over the approved maximum" % (gross + fee)
     if intent["op"] == "open" and filled > 0:
         try:
@@ -1657,7 +1660,7 @@ COPYING = False
 
 def reports_copy():
     """A trade reports itself for copying only inside a duty's own run, and never a copy's own."""
-    return bool(os.environ.get("BEVO_SERVICE_ID")) and not COPYING
+    return bool(os.environ.get("BEVO_SERVICE_ID")) and not COPYING and not rail.ON_MAIN
 
 
 DUTY_SESSION = "agent:main:bevo:duty:"
@@ -1669,9 +1672,10 @@ READY_RETRY_SEC = 600
 
 def leader_duty():
     """A leader's own duty run: a duty session (a chat has none), not a copy duty (the runtime rings
-    for a copy itself), not one of this skill's copy commands, and not the platform verifier."""
+    for a copy itself), not one of this skill's copy commands, not the platform verifier, and not a duty on
+    the main wallet (a copy follows a duty's own wallet)."""
     return (os.environ.get("BEVO_SESSION_ID", "").startswith(DUTY_SESSION) and not copy_duty()
-            and not COPYING and not verifying())
+            and not COPYING and not verifying() and not rail.ON_MAIN)
 
 
 def copy_duty():
@@ -3885,8 +3889,8 @@ def chat_wallet(ref):
     return hits[0]
 
 
-NO_OWN_WALLET = ("this duty has no Butler wallet of its own, so it may only read; nothing was done. A duty "
-                 "that trades or moves money is filed with its own wallet")
+NO_OWN_WALLET = ("this duty has no Butler wallet of its own and was not filed on the main wallet, so it may only "
+                 "read; nothing was done. File it with its own wallet, or on the main wallet if the owner asks")
 
 
 def watch_balance(argv):
@@ -3906,6 +3910,7 @@ def watch_balance(argv):
 
 
 def main(argv=None):
+    rail.ON_MAIN = False
     argv = sys.argv[1:] if argv is None else argv
     if argv[:1] == ["watch-balance"]:
         return watch_balance(argv)
@@ -3995,22 +4000,26 @@ def main(argv=None):
     if not args.wallet:
         # In a duty with its own wallet, that wallet, signing hands-free: the duty's code never
         # names a wallet, which keeps it publishable for copying.
+        on_main = False
         try:
             own = rail.duty_wallet()
+            if not own and os.environ.get("BEVO_SERVICE_ID") and args.op not in ("orders", "home", "deposit-sent") \
+                    and args.op not in COPY_COMMANDS:
+                on_main = rail.duty_on_main()
         except Unreadable as exc:
             print("error: %s" % exc, file=sys.stderr)
             print(json.dumps(rail.envelope(1, None, str(exc)), indent=None if args.op in COPY_COMMANDS else 2))
             return 1
         if own:
             args.wallet, args.auto_execute = own, True
+        elif on_main:
+            rail.ON_MAIN = True
         elif os.environ.get("BEVO_SERVICE_ID") and args.op not in ("orders", "copy-watch"):
-            # A duty with no wallet of its own only reads: acting as the main wallet would file the
-            # owner's cards and move the owner's money.
             print("refused: %s" % NO_OWN_WALLET, file=sys.stderr)
             print(json.dumps(rail.envelope(2, None, NO_OWN_WALLET), indent=None if args.op in COPY_COMMANDS else 2))
             return 2
     rail.AUTO_EXECUTE = args.auto_execute
-    rail.IN_DUTY = args.auto_execute
+    rail.IN_DUTY = args.auto_execute or rail.ON_MAIN
     op = "setup" if args.op == "login" else args.op
     if args.wallet:
         if args.auto_execute and not rail.ADDRESS.match(args.wallet):

@@ -25,6 +25,9 @@ PARAMS = json.loads(os.environ.get("PARAMS") or "{}")
 
 SCRIPTS = str(PARAMS.get("ASTER_SCRIPTS") or "").rstrip("/")
 HELPER = SCRIPTS + "/aster.py"
+# Written out whole: the platform tells which skill a duty trades through, and so whether it can
+# be shared for copying, by finding this path in the duty's text.
+SKILL_ENTRY = "aster-dex/scripts/aster.py"
 MARKET = str(PARAMS.get("MARKET") or "").strip()
 SIDE = str(PARAMS.get("SIDE") or "").strip().lower()
 ENTRY = str(PARAMS.get("ENTRY") or "now").strip().lower()
@@ -101,7 +104,7 @@ def unclear(what, why):
 
 def settings_problem():
     if not SCRIPTS or not os.path.isfile(HELPER):
-        return "the Aster helper is not at %s" % (HELPER if SCRIPTS else "ASTER_SCRIPTS (empty)")
+        return "%s is not at %s" % (SKILL_ENTRY, HELPER if SCRIPTS else "ASTER_SCRIPTS (empty)")
     if not MARKET:
         return "MARKET is empty"
     if SIDE not in ("long", "short"):
@@ -296,6 +299,10 @@ def send_close(pos):
     bevo.status("closing")  # the next tick reads the position: gone, or what is left to close
 
 
+def signed(usd):
+    return "%s$%s" % ("-" if usd < 0 else "+", format(abs(usd), ",.2f"))
+
+
 def finish_trade(pos):
     """The trade is no longer open at Aster: its target, its stop, the time limit, or the owner."""
     opened = bevo.state["opened"]
@@ -313,11 +320,11 @@ def finish_trade(pos):
         bevo.state["finished"] = True
         size = opened["size"]
         if bevo.state.get("scope") == "main":
-            bevo.done("closed_main", size=size, pnl=pnl, fee=fee, trades=done_so_far, total=total)
+            bevo.done("closed_main", size=size, pnl=signed(pnl), fee=fee, trades=done_so_far, total=signed(total))
         else:
-            bevo.done("closed", size=size, pnl=pnl, fee=fee, trades=done_so_far, total=total)
+            bevo.done("closed", size=size, pnl=signed(pnl), fee=fee, trades=done_so_far, total=signed(total))
         return
-    bevo.notify("closed_one", trade=done_so_far, pnl=pnl, fee=fee, left=int(MAX_TRADES) - done_so_far)
+    bevo.notify("closed_one", trade=done_so_far, pnl=signed(pnl), fee=fee, left=int(MAX_TRADES) - done_so_far)
     bevo.status("waiting_entry" if ENTRY != "now" else "starting")
 
 

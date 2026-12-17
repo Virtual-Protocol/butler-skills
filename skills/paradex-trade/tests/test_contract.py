@@ -18,6 +18,8 @@ import world as w
 from world import ACCOUNT, CALL, OWNER, PUT, Harness, World
 import account
 import market
+import paradex
+import paradex
 import portfolio
 import rail
 import stark
@@ -120,6 +122,48 @@ class OtherWallets(Harness):
         code, out, err = self.run_cli(world, "setup", "--wallet", OTHER_WALLET, "--auto-execute")
         self.assertEqual(code, 0, err)
         self.assertIn("--auto-execute", world.filed[0])
+
+    def in_duty(self, world, *argv, env=()):
+        with mock.patch.dict(os.environ, {"BEVO_SERVICE_ID": "d-1", "BEVO_SIGNER_ADDRESS": "", **dict(env)}):
+            return self.run_cli(world, *argv)
+
+    def test_a_duty_acts_as_the_wallet_butler_says_signs_there(self):
+        for named in ([], ["--wallet", OTHER_WALLET], ["--wallet", OTHER_WALLET.lower(), "--auto-execute"]):
+            world = World()
+            world.signer = {"signerWallet": OTHER_WALLET, "walletScope": "duty"}
+            code, out, err = self.in_duty(world, "setup", *named)
+            self.assertEqual(code, 0, err)
+            self.assertEqual((rail.WALLET["override"].lower(), rail.AUTO_EXECUTE), (OTHER_WALLET.lower(), True))
+            self.assertTrue(all("--auto-execute" in a for a in world.filed))
+
+    def test_a_duty_on_the_main_wallet_or_naming_another_one_does_nothing(self):
+        own = {"signerWallet": OTHER_WALLET, "walletScope": "duty"}
+        main = {"signerWallet": OWNER, "walletScope": "main"}
+        for signer, named, words in ((main, [], "main wallet"), (main, ["--wallet", OTHER_WALLET, "--auto-execute"], "main wallet"),
+                                     (own, ["--wallet", OWNER, "--auto-execute"], "leave --wallet out")):
+            for argv in (["setup"], ["deposit", "--amount", "20", "--idempotency-key", "k:deposit"],
+                         ["withdraw", "--all", "--idempotency-key", "k:w"],
+                         ["buy", "--instrument", CALL, "--size", "0.2", "--max-cost", "11", "--idempotency-key", "k:b"]):
+                world = World()
+                world.signer = signer
+                code, out, err = self.in_duty(world, *argv, *named)
+                self.assertEqual((code, out["ok"]), (2, False), argv)
+                self.assertIn(words, err)
+                self.assertEqual((world.filed, world.trades, world.placed), ([], [], []))
+
+    def test_an_unsaid_signer_does_nothing(self):
+        for signer in (None, {"signerWallet": OTHER_WALLET, "walletScope": None}, {"walletScope": "duty"}):
+            world = World()
+            world.signer = signer
+            code, out, _ = self.in_duty(world, "setup")
+            self.assertEqual((code, out["ok"], world.filed), (1, False, []))
+
+    def test_its_teardown_is_not_asked_again(self):
+        args = types.SimpleNamespace(wallet=OTHER_WALLET, auto_execute=True)
+        with mock.patch.dict(os.environ, {"BEVO_SERVICE_ID": "d-1", "BEVO_SIGNER_ADDRESS": OTHER_WALLET.lower()}), \
+                mock.patch.object(rail, "duty_signer", side_effect=AssertionError("asked")):
+            self.assertIsNone(paradex.own_wallet(args))
+        self.assertEqual((args.wallet, args.auto_execute), (OTHER_WALLET, True))
 
 
 class Platforms(Harness):

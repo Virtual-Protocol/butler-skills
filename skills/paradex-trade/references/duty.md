@@ -40,8 +40,10 @@ to buy, and a duty list it cannot read buys nothing that run.
 
 ## A duty's own wallet
 
-A duty that trades Paradex from its own wallet passes `--wallet <its address> --auto-execute`
-on every `paradex.py` command; its cards then sign hands-free while it is live. Its program
+In a duty, `paradex.py` asks Butler which wallet signs there and acts as that one, hands-free: pass no
+`--wallet` and no `--auto-execute` (a duty that still does must name its own wallet). Only `account` reads
+the main wallet unless `--wallet <address>` names one. A duty on the owner's main wallet, or one whose own
+wallet is missing, is refused and nothing is done: file it with its own wallet. Its program
 runs `setup` above its trigger loop and at the top of each tick, and trades nothing until it
 answers `ready: true` (the wallet's own sign-ins, once). Its deposit brings its own cash together at its own
 address when needed (`acp trade`, no `--recipient`) and sends it with its own `bevo-wallet send-transaction`,

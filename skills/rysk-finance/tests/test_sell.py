@@ -380,12 +380,42 @@ class WalletNaming(Base):
         self.assertIn("bevo-wallet list", out["error"]["message"])
         self.assertEqual((self.signs(), self.commands("bevo-wallet", "send-transaction")), ([], []))
 
-    def test_in_a_duty_s_run_a_sale_that_names_no_wallet_signs_nothing(self):
+    def in_duty(self, **signer):
         self.stack.enter_context(mock.patch.dict(os.environ, {"BEVO_SERVICE_ID": "duty-1"}))
+        self.w.signer = {**self.w.signer, "walletScope": "duty", **signer}
+
+    def test_a_duty_acts_as_the_wallet_butler_says_signs_there(self):
+        self.in_duty()
         code, out, _ = sell()
+        self.assertEqual((code, out["ok"]), (0, True), out)
+        for argv in self.commands("bevo-wallet", "sign-typed-data"):
+            self.assertEqual(argv[argv.index("--wallet") + 1], fakes.DUTY_WALLET_ID)
+            self.assertIn("--auto-execute", argv)
+
+    def test_a_duty_on_the_main_wallet_signs_nothing_whatever_wallet_it_names(self):
+        self.in_duty(walletScope="main")
+        for call in (sell, duty):
+            code, out, _ = call()
+            self.assertEqual(code, 2, out)
+            self.assertIn("main wallet", out["error"]["message"])
+        self.assertEqual((self.signs(), self.commands("bevo-wallet", "send-transaction")), ([], []))
+
+    def test_a_duty_naming_another_wallet_signs_nothing(self):
+        self.in_duty(signerWallet=fakes.MAKER)
+        code, out, _ = duty()
         self.assertEqual(code, 2, out)
-        self.assertIn("--wallet", out["error"]["message"])
+        self.assertIn("leave --wallet out", out["error"]["message"])
         self.assertEqual(self.signs(), [])
+
+    def test_an_unsaid_signer_signs_nothing(self):
+        self.in_duty(walletScope=None)
+        code, out, _ = sell()
+        self.assertEqual((code, out["ok"], self.signs()), (1, False, []))
+
+    def test_account_in_a_duty_still_reads_the_main_wallet_unless_one_is_named(self):
+        self.in_duty(signerWallet=fakes.MAKER)
+        self.assertEqual(run("account")[1]["wallet"], OWNER)
+        self.assertEqual(run("account", "--wallet", fakes.MAKER)[1]["wallet"].lower(), fakes.MAKER.lower())
 
 
 class Prechecks(Base):

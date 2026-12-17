@@ -116,6 +116,8 @@ class World:
         self.reading_refused = []
         #: Butler's wallet rows (`bevo-wallet list`); a runtime that does not know `--wallet` on a signature.
         self.wallets, self.wallet_option_unknown = [], False
+        #: What `bevo-wallet signer` answers in a duty; None, the read fails.
+        self.signer = {"signerWallet": OWNER, "walletScope": "main"}
         #: The wallet whose sign-in Paradex takes (`/v2/auth`), and the keys a duty signs with at once.
         self.auth_wallet, self.hands_free = OWNER, {}
 
@@ -127,6 +129,10 @@ class World:
         elif argv[:3] == ["acp", "wallet", "sign-message"] and self.flag(argv, "--message").startswith("0x"):
             body = {"ok": False, "status": "refused", "code": "SIGN_MESSAGE_REFUSED", "httpStatus": 403}
             return subprocess.CompletedProcess(argv, 2, stdout=json.dumps(body), stderr="")
+        elif argv[:2] == ["bevo-wallet", "signer"]:
+            if self.signer is None:
+                return subprocess.CompletedProcess(argv, 4, stdout="", stderr="could not reach Butler")
+            body = self.signer
         elif argv[:2] == ["bevo-wallet", "list"]:
             body = {"wallets": self.wallets}
         elif self.wallet_option_unknown and "--wallet" in argv and (
