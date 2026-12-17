@@ -5,7 +5,10 @@ Butler wallet**, on the owner's yes to its rules. That wallet has its own HyperE
 and signs its own cards hands-free while the duty is live, so nothing waits on the owner.
 Watching puts to expiry needs no duty: the portfolio sync tells the owner of each expiry.
 
-Every command takes `--wallet <the duty's wallet> --auto-execute`, and every key the duty
+In a duty, `rysk.py` asks Butler which wallet signs there and acts as that one, hands-free: pass no
+`--wallet` and no `--auto-execute` (a duty that still does must name its own wallet). Only `account` reads
+the main wallet unless `--wallet <address>` names one (`ready` answers the duty's `wallet`). A duty on the
+owner's main wallet, or one whose own wallet is missing, is refused and nothing is done. Every key the duty
 passes contains `bevo.SERVICE_ID`.
 
 ## Old options duties
@@ -30,12 +33,11 @@ import bevo, json, os
 
 PARAMS = json.loads(os.environ.get("PARAMS", "{}"))
 RYSK = os.path.join(PARAMS["RYSK_SCRIPTS"], "rysk.py")
-WALLET = PARAMS["WALLET"]                      # the duty's own EVM wallet
 COLLATERAL = PARAMS["COLLATERAL_USDC"]         # what one sale locks
 
 
 def rysk(*args):
-    return bevo.run(["python3", RYSK, *args, "--wallet", WALLET, "--auto-execute"])
+    return bevo.run(["python3", RYSK, *args])
 
 
 def ready():
