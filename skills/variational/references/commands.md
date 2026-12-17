@@ -11,7 +11,7 @@ Add `--idempotency-key <KEY>:<step>` to every one, with this errand's key (SKILL
 | Command | What the card does |
 | --- | --- |
 | `acp site variational signup` | Sets up Butler's wallet on Variational; your owner only approves the card; no access code is needed (`references/setup.md`) |
-| `acp site variational deposit --amount <usdc> --fee <fee>` | Deposits that much USDC from Butler's wallet on Arbitrum; `<fee>` is the account read's `Transfer fee` |
+| `acp site variational deposit --amount <usdc> --fee <fee>` | Deposits that much USDC from Butler's wallet on Arbitrum; `<fee>` is the account read's `Transfer fee`. Filed only through `scripts/deposit.py` (SKILL.md step 3), which can add a live card |
 | `acp site variational open --market <SYMBOL> --usd <n> [--leverage <1-5>] [--side long\|short]` | Opens (or adds to) a position worth `<n>` dollars at the price |
 | `acp site variational open --market <SYMBOL> --size <coins> [--leverage <1-5>] [--side long\|short]` | The same, sized in coins ("long 2 ETH" is `--size 2`) |
 | `acp site variational close --market <SYMBOL>` | Closes the whole position |
@@ -50,6 +50,9 @@ An `open` also takes:
 - **deposit and withdraw** need `--fee`, the `Transfer fee` this errand's account read gave;
   without it the command is refused with nothing filed. If Variational's fee is higher when
   the card runs, it ends `not_done` with nothing moved.
+- **deposit** through `scripts/deposit.py` may end with a `liveActivity` line: a live card
+  then follows it from the owner's approval until the USDC is in Variational (a few minutes),
+  and its `data.next` is the follow_up to set. Without that line, follow it as before.
 - **withdraw** goes only to Butler's wallet, less Variational's fee. It stays `running`
   until the USDC lands in the wallet, usually within minutes.
 

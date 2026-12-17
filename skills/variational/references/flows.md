@@ -15,14 +15,14 @@ key (SKILL.md § Idempotency and retries): `var:eth:long:150usd:20261027-1244:de
 2. Check Butler's USDC on Arbitrum (`SKILL.md` step 2). Short: offer a bridge, and only
    once they agree.
 3. `signup`: your owner approves its card (no code needed). Wait for `done`.
-4. `deposit`. Wait for `done`.
+4. `deposit`. Wait for `done` (with a `liveActivity` line, its follow_up says when).
 5. `account` again, then `open`. Three cards in all: say so before the first.
 
 ## Fund and trade, account already there
 
 1. `account --market <SYMBOL> --side <SIDE> --usd <USD>`. Closed, close-only or below the
    smallest order: say so and stop; no deposit. Free balance enough for the margin (size / leverage)? Skip to step 3.
-2. Not enough: `deposit` the difference, as above, and wait for it.
+2. Not enough: `deposit` the difference, as above, and wait for it (its follow_up, if it has one).
 3. `open`, with the same side and size as the read. A stop or a target they named goes on the
    open itself (`--sl`, `--tp`): one card. Past 10 minutes or after a deposit, read again first
    so the card carries a current estimate.
