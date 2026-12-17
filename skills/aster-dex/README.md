@@ -6,8 +6,8 @@ closing and withdrawing. **Futures only: Aster spot is not supported.** This REA
 people maintaining the repo. A butler receives `SKILL.md`, `references/**/*.md`, `scripts/**/*.py`
 and `scripts/**/*.mjs`.
 
-- **Version:** 0.1.0 (`SKILL.md`). What changed: `CHANGELOG.md`.
-- **Registry name:** `aster-dex`. Not listed in the hub's `skills.json` yet.
+- **Version:** 0.2.0 (`SKILL.md`). What changed: `CHANGELOG.md`.
+- **Registry name:** `aster-dex`.
 
 ## Where things live
 
@@ -34,6 +34,19 @@ futures only, no withdrawal, for a year; every order is signed by that key. The 
 the key's approval and a withdrawal's two signatures. Aster accepts the key's approval and the
 withdrawal request only within about a minute of their nonce, so the helper files those cards
 itself and waits up to 100 seconds. What the probe found is in `dev/PROBE.md`.
+
+## Money in transit
+
+| Flow | Sent by | Normally takes | How the skill knows it landed |
+| --- | --- | --- | --- |
+| Deposit (USDT on BNB Chain to Aster's vault) | `aster.py ready`, in chat (a card) and in a duty's or a copy's own run (hands-free) | about a minute | Aster's deposit and withdrawal list credits it (`SUCCESS`) |
+| Withdrawal (USDT to the wallet on BNB Chain) | `aster.py withdraw` in chat, `venue.py withdraw` in a close-out | under a minute | the same list marks the withdrawal's id `SUCCESS`, with its transaction |
+
+`ready` keeps what it sent in `ready.json` and a withdrawal is kept in `withdrawn.json`, both in the
+skill's home, which a chat and a close-out share; a duty's own run has a home of its own, so what it
+sent counts from Aster's list alone. `precheck` counts both in `inTransitUsd`, and a delete
+waits. A deposit is not waited for past 30 minutes; a withdrawal still unpaid after an hour makes the
+account unreadable, never empty.
 
 ## Testing
 

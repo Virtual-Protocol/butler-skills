@@ -134,32 +134,25 @@
     "bridging": "Moving funds to BNB Chain · check {next}"
   },
   "notes": {
-    "main_wallet": "This duty trades your own Aster account from your main wallet",
+    "main_wallet": "This duty trades your own Aster account",
     "deposited": {
-      "text": "Sent ${amount} USDT to Aster · it lands in about a minute",
+      "text": "Sent ${amount} USDT to Aster · lands in a minute",
       "kind": "progress"
     },
     "opened": {
-      "text": "Trade {trade}: opened {SIDE} {size} {MARKET} at ${price} · a ${position} position with ${margin} of your money · Aster liquidates it near ${liq}",
-      "push": "Aster position opened",
+      "text": "Trade {trade}: {SIDE} {size} {MARKET} at ${price} · ${position}, ${margin} yours · liquidates near ${liq}",
       "kind": "progress"
     },
-    "closed": {
-      "text": "Done after {trades} trade(s) · the last closed at ${pnl}, ${total} in all · delete this duty to bring the money home",
-      "push": "Aster trades done"
-    },
-    "closed_main": {
-      "text": "Done after {trades} trade(s) · the last closed at ${pnl}, ${total} in all · the cash stays in your Aster account",
-      "push": "Aster trades done"
-    },
-    "already_holding": "Your Aster account already holds {market} · this duty opens nothing beside a position it did not open",
-    "short": "Aster has ${available} available; a trade needs ${need} · nothing more was opened · delete this duty to bring the money home",
-    "deposit_failed": "The deposit to Aster did not go through · {why} · nothing was opened",
-    "open_failed": "Aster would not take the open · {why} · nothing was opened",
-    "needs_auto": "This duty's wallet does not sign by itself, so it cannot trade Aster · file it again with auto-execute",
-    "bad_settings": "This duty cannot run: {why}",
+    "closed": "{trades} trade(s) done · last {pnl}, {total} in all · delete this duty to get the money home",
+    "closed_main": "{trades} trade(s) done · last {pnl}, {total} in all · the cash stays at Aster",
+    "already_holding": "Aster already holds {market} · nothing opened",
+    "short": "Aster has ${available}, a trade needs ${need} · delete this duty to get the money home",
+    "deposit_failed": "Aster deposit failed · {why} · nothing opened",
+    "open_failed": "Aster refused the open · {why} · nothing opened",
+    "needs_auto": "This duty's wallet does not sign by itself · file it with auto-execute",
+    "bad_settings": "Cannot run: {why}",
     "closed_one": {
-      "text": "Trade {trade} closed · result ${pnl} after ${fee} in fees · {left} more to go",
+      "text": "Trade {trade} closed · {pnl} after ${fee} fees · {left} left",
       "kind": "progress"
     }
   }
