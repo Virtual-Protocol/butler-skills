@@ -1,7 +1,7 @@
 ---
 name: outcome-xyz
 description: "Bet on Outcome.xyz prediction markets (Hyperliquid HIP-4): find markets, fund or withdraw from Hyperliquid, set up the trading key, place or cancel limit orders, read positions. Runs scripts."
-version: 2.8.0
+version: 2.9.0
 metadata: {"butler":{"moneyMoving":true,"venue":{"id":"outcomexyz","precheck":["node","scripts/venue.mjs","precheck"],"withdraw":["node","scripts/venue.mjs","withdraw"]},"portfolio":{"script":"scripts/portfolio.mjs","site":"https://outcome.xyz","name":"Outcome","chains":["evm"]},"keywords":["prediction market","outcome","outcome.xyz","HIP-4","hyperliquid prediction","bet on","buy yes","buy no","sell prediction","prediction positions","prediction balance","cancel prediction order","deposit hyperliquid","withdraw from hyperliquid","withdraw prediction","trading key"],"requires":{"bins":["acp","bevo-wallet","node","npm"]},"templates":["outcome-bet"]}}
 ---
 
@@ -142,7 +142,8 @@ in 1–2 min. `NOT_FILLED` → nothing bought; retry with a NEW key. `ORDER_UNKN
    node "${BEVO_SKILLS_DIR:-$HOME/skills}/outcome-xyz/scripts/withdraw.mjs" --amount 20 --idempotency-key pm-wd-1119-1036
    ```
 
-   `withdraw_pending` → ~5 minutes. `needs_perps` → `ensure_perps.mjs --amount <data.amountUsdc>`,
+   `withdraw_pending` → NOT on Arbitrum yet, ~5 minutes: say "on its way"; do the follow_up line
+   ending `data.next` if any. `needs_perps` → `ensure_perps.mjs --amount <data.amountUsdc>`,
    then withdraw again. Cancel open orders first. `WITHDRAWAL_UNFINISHED`: an earlier one has not
    finished; `--resume` it. `--another` only on the owner's ask after hearing that.
 

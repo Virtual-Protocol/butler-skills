@@ -1,5 +1,12 @@
 # Changelog
 
+## 2.9.0
+
+- **A withdrawal shows as a live activity.** When `withdraw.mjs` answers `withdraw_pending` on the main wallet (the withdrawal was sent to Hyperliquid, or `--resume` found it in the ledger within 30 minutes) and the Butler has the activity helper, it starts one live card (Withdraw from Outcome.xyz: Hyperliquid, then the bridge to Arbitrum, ~5 minutes) and adds a follow_up line to `data.next`, plus `data.liveActivity.activityId`. A waiting card, a duty run, a duty wallet, no helper, a failing helper or the server flag off: the answer is unchanged.
+- **New read-only `withdraw.mjs --check --wallet <0x> --amount <usdc> --nonce <ms>`.** Run by the watcher only, never by the model. It reads Hyperliquid's ledger for the withdrawal's nonce and, once it is there, Arbitrum USDC transfers from Hyperliquid's Bridge2 to the wallet after the nonce, and prints the stage updates. It never signs, sends or loads the signer; it exits non-zero when it cannot read.
+- A card waiting on the withdraw signature saves its approval id with the pending step, so the live card links to it after `--resume`.
+- Deposits get no card: both deposit paths usually finish in 1-2 minutes.
+
 ## 2.8.0
 
 - `venue.mjs withdraw` takes `--idempotency-key <key>` (`^[A-Za-z0-9:_-]{1,96}$`, else refused). Under a key each sell's client id comes from the key, the coin, the size still held and an attempt number: a re-run under the same key re-reads the bets and sells whatever is still held (a partly filled or unfilled remainder gets a fresh id), and never re-sends an order that already filled. Without a key, behaviour is unchanged.
