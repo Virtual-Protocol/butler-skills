@@ -1,5 +1,11 @@
 # Changelog
 
+## 0.1.2
+
+- **A part fill is no longer reported as a problem when only the fee made it short.** Derive charges
+  its base fee once however little fills, so a small part fill inside the agreed price could end as
+  "may have traded, investigate" (exit 3). The price per contract is checked as before.
+
 ## 0.1.1
 
 - **A skipped copy says why in the copier's language.** `copy` answers a skip with `message`, one or two

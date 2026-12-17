@@ -677,6 +677,25 @@ class Bounds(Harness):
         code, _, _ = self.run_cli(world, *OPEN)
         self.assertEqual(code, 3)
 
+    def test_a_part_fill_short_only_by_the_base_fee_is_no_alarm_and_a_worse_price_still_is(self):
+        CALL = "ETH-20261225-3000-C"
+        held = {"instrument_name": CALL, "amount": "1", "mark_price": "20", "instrument_type": "option"}
+        for argv, good, bad in (
+                (["buy", "--max-cost", "22.5"], "21", "21.9"),
+                (["close", "--min-proceeds", "17.5"], "19", "18")):
+            for price, want in ((good, 0), (bad, 3)):
+                def part(p, price=price):
+                    return {"order": {"order_id": "o", "filled_amount": "0.1", "order_fee": "0.59",
+                                      "order_status": "cancelled", "limit_price": p["limit_price"]},
+                            "trades": [{"trade_price": price, "trade_amount": "0.1"}]}
+                world = World(subs=[sub(7, 1, 1000, [held])], order_answer=part)
+                key = "k:%s:%s" % (argv[0], price)
+                run = [argv[0], "--instrument", CALL, "--size", "1", *argv[1:], "--idempotency-key", key]
+                self.run_cli(world, *run)
+                world.sign()
+                code, out, err = self.run_cli(world, *run)
+                self.assertEqual((code, out["filled_size"]), (want, 0.1), (argv, price, err))
+
     def test_a_market_order_is_refused_in_a_duty(self):
         world = World()
         code, _, err = self.run_cli(world, "buy", "--instrument", PUT, "--size", "0.1", "--max-cost", "3",

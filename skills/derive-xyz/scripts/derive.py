@@ -1495,12 +1495,15 @@ def execute_trade(trader, state):
         rail.watch_balance(trader.wallet, order=resting["order_id"], until=p["expiry_sec"])
     problem = None
     book_route = route != "rfq"
+    # Derive's base fee is charged once, however little fills, so a part fill is short of its share by this.
+    whole_fee = num(inst.get("base_fee")) * max(0.0, 1 - filled / size)
     if side == "sell":
         out["net_usd"] = round(gross - fee, 2)
         floor = intent.get("min_premium") if intent["op"] == "open" else intent.get("min_proceeds")
         if book_route and filled > 0 and gross / filled + 1e-6 < num(plan["limit_price"]):
             problem = "sold at $%.4f per contract, under the approved %s" % (gross / filled, plan["limit_price"])
-        elif route in ("ioc", "market", "rfq") and floor is not None and gross - fee + 0.01 < floor * (filled / size):
+        elif route in ("ioc", "market", "rfq") and floor is not None \
+                and gross - fee + 0.01 < floor * (filled / size) - whole_fee:
             problem = "sold for $%.2f net, under the approved minimum" % (gross - fee)
         if intent["op"] == "open":
             pct = intent.get("collateral_pct", FULL_COVER_PCT)
@@ -1513,7 +1516,7 @@ def execute_trade(trader, state):
         if book_route and filled > 0 and gross / filled > num(plan["limit_price"]) + 1e-6:
             problem = "bought at $%.4f per contract, over the approved %s" % (gross / filled, plan["limit_price"])
         elif route in ("ioc", "market", "rfq") and intent.get("max_cost") is not None \
-                and gross + fee > intent["max_cost"] * (filled / size) + 0.01:
+                and gross + fee > intent["max_cost"] * (filled / size) + whole_fee + 0.01:
             problem = "bought for $%.2f including fees, over the approved maximum" % (gross + fee)
     if intent["op"] == "open" and filled > 0:
         try:
