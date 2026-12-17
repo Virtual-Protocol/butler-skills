@@ -119,3 +119,8 @@ When the owner deletes the duty, Butler closes its Aster account out by itself (
 cancel every order, close every position, withdraw the USDT to the duty's wallet with its two
 signatures, signed by the wallet) and brings the wallet's money home. Never run that yourself, and
 touch nothing in the account while it closes out.
+
+## Copy trading
+
+A published duty that trades through this skill can be copied; the platform runs the copy commands
+(`scripts/copytrade.py`, through `scripts/aster.py`), never a chat: `references/copy.md`.

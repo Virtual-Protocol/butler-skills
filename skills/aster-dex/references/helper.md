@@ -62,3 +62,4 @@ action, one older than 30 minutes, and a key with nothing waiting.
 | `~/.aster-dex/pending-<key>.json` | an action waiting for its card |
 | `~/.aster-dex/orders.json` | which market each key's order is on |
 | `~/.aster-dex/ready.json` | a duty's setup steps, per wallet and key |
+| `~/.aster-dex/copy-*.json` | a copy duty's progress, per key (`references/copy.md`) |
