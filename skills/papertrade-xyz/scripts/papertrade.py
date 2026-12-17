@@ -2268,8 +2268,6 @@ def _flows_seen(owner, flows, held):
         refresh_platforms(owner)
 
 
-# ---- the live card that follows a chat deposit ------------------------------------------------
-
 CHECK_HTTP_S = 10
 CARD_ENDED = ("rejected", "expired", "superseded")
 CREDIT_SHARE = 0.9

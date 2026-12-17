@@ -1,7 +1,5 @@
 # Changelog
 
-## Unreleased
-
 ## 2.4.0
 
 - **A chat deposit shows as a live activity.** The `card` line `deposit` answers is now
