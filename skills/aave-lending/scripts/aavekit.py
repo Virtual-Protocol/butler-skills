@@ -1,12 +1,19 @@
-"""Aave's own API, AaveKit: the hashes of a wallet's supplies and withdrawals, which help
-`ledger.py` find their blocks, and the balance and rate when the chain cannot be read.
+"""The owner's USDC lent on Aave V3 (Base), read from Aave's own API, AaveKit.
 
-Its history lists no aUSDC sent or received directly, so what was put in is never added up
-from it.
+`portfolio.py` (the Platforms row) and `aave.py status` (the chat) both split what is lent
+here, so the row and the chat give the same figures.
+
+AaveKit answers what is lent now (`userSupplies`) and every supply and withdrawal
+(`userTransactionHistory`). Neither says how much of the balance is interest: that is the
+balance less what went in and has not come out since the wallet last took everything out.
+aUSDC sent to or from the wallet directly appears in neither list, and the history can
+trail the chain by a little, so `split` refuses a figure that cannot be right rather than
+show it.
 """
 import json
 import urllib.error
 import urllib.request
+from datetime import datetime, timezone
 from decimal import ROUND_HALF_UP, Decimal, InvalidOperation
 
 API = "https://api.v3.aave.com/graphql"
@@ -14,14 +21,20 @@ CHAIN = 8453
 POOL = "0xA238Dd80C259a72e81d7e4664a9801593F98d1c5"
 USDC = "0x833589fcd6edb6e08f4c7c32d4f71b54bda02913"
 TIMEOUT = 10
+PAGES = 20
 CENT = Decimal("0.01")
+# Far above anything USDC lending pays: interest past this is a supply the history has not caught up with.
+MAX_YEARLY = Decimal("0.30")
+YEAR = Decimal(365 * 24 * 3600)
+DAY = Decimal(24 * 3600)
 
 SUPPLIES = """query($r: UserSuppliesRequest!) { userSupplies(request: $r) {
   currency { address } balance { amount { value } } apy { value } } }"""
 HISTORY = """query($r: UserTransactionHistoryRequest!) { userTransactionHistory(request: $r) {
   items { __typename
-    ... on UserSupplyTransaction { txHash reserve { underlyingToken { address } } }
-    ... on UserWithdrawTransaction { txHash reserve { underlyingToken { address } } } } } }"""
+    ... on UserSupplyTransaction { amount { amount { value } } reserve { underlyingToken { address } } timestamp }
+    ... on UserWithdrawTransaction { amount { amount { value } } reserve { underlyingToken { address } } timestamp } }
+  pageInfo { next } } }"""
 
 
 class Unavailable(Exception):
@@ -77,9 +90,59 @@ def lent(user, post=None):
     return Decimal(0), None
 
 
-def hashes(user, post=None):
-    """Transaction hashes of the wallet's latest 50 supplies and withdrawals of USDC, newest first."""
-    request = {"market": POOL, "chainId": CHAIN, "user": user, "pageSize": "FIFTY",
-               "filter": ["SUPPLY", "WITHDRAW"], "orderBy": {"date": "DESC"}}
-    page = query(HISTORY, request, post).get("userTransactionHistory") or {}
-    return [item["txHash"] for item in page.get("items") or [] if item.get("txHash") and _usdc(item.get("reserve"))]
+def history(user, post=None):
+    """The wallet's USDC supplies and withdrawals, oldest first, as (+amount | -amount, time)."""
+    events, cursor = [], None
+    for _ in range(PAGES):
+        request = {"market": POOL, "chainId": CHAIN, "user": user, "pageSize": "FIFTY",
+                   "filter": ["SUPPLY", "WITHDRAW"], "orderBy": {"date": "ASC"}}
+        if cursor:
+            request["cursor"] = cursor
+        page = query(HISTORY, request, post).get("userTransactionHistory") or {}
+        for item in page.get("items") or []:
+            kind = item.get("__typename")
+            if kind not in ("UserSupplyTransaction", "UserWithdrawTransaction") or not _usdc(item.get("reserve")):
+                continue
+            amount = _dec(item["amount"]["amount"]["value"])
+            events.append((amount if kind == "UserSupplyTransaction" else -amount, item.get("timestamp")))
+        cursor = (page.get("pageInfo") or {}).get("next")
+        if not cursor:
+            return events
+    raise Unavailable("more than %d supplies and withdrawals to add up" % (PAGES * 50))
+
+
+def _seconds_since(stamp, now):
+    try:
+        then = datetime.fromisoformat(str(stamp).replace("Z", "+00:00"))
+    except ValueError:
+        return None
+    return Decimal(str(max(now - then.timestamp(), 0)))
+
+
+def split(balance, events, now=None):
+    """What of `balance` the owner put in and what is interest, as {put_in, earned}; None when
+    the history cannot explain the balance.
+
+    Put in is what went in and has not come out. Withdrawals carry interest, so once they
+    catch up with what went in the wallet has taken everything out: the count starts again,
+    and interest from a position already closed never counts as earned now.
+    """
+    now = datetime.now(timezone.utc).timestamp() if now is None else now
+    net, supplied, first = Decimal(0), Decimal(0), None
+    for amount, stamp in events:
+        if amount > 0 and net <= 0:
+            net, supplied, first = Decimal(0), Decimal(0), stamp
+        net += amount
+        if amount > 0:
+            supplied += amount
+    # More went in than is there: aUSDC left by a transfer or a liquidation, or a withdrawal the history has not caught up with.
+    if net > balance + CENT:
+        return None
+    put_in = min(max(net, Decimal(0)), balance)
+    earned = balance - put_in
+    if earned > CENT:
+        age = _seconds_since(first, now) if first else None
+        if age is None or earned > CENT + supplied * MAX_YEARLY * max(age, DAY) / YEAR:
+            return None
+    earned = cents(earned)
+    return {"put_in": cents(balance) - earned, "earned": earned}

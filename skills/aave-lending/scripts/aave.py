@@ -12,16 +12,16 @@ themselves, under the key <KEY>:<op>, so no one copies calldata: a model retypin
 dropped a byte. The wallet signs nothing here: from a chat each is an approval card.
 
 The market and the balances it builds calldata from are read on-chain. `status` also
-says how much of what is lent the owner put in and how much is interest (`ledger.py`),
-the figures the Platforms row shows.
+says how much of what is lent the owner put in and how much is interest, from Aave's API
+(`aavekit.py`), the figures the Platforms row shows.
 """
 import json, os, re, subprocess, sys, urllib.request
 from decimal import Decimal
 # A `__pycache__` beside the scripts would read as a changed install, and the Platforms sync would stop reading it.
 sys.dont_write_bytecode = True
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+import aavekit  # noqa: E402
 from aavekit import cents  # noqa: E402
-import ledger  # noqa: E402
 RPCS = ["https://mainnet.base.org", "https://base-rpc.publicnode.com"]
 # Pinned: a moved branch must never move the contracts the owner approves.
 BOOK = ("https://raw.githubusercontent.com/bgd-labs/aave-address-book/"
@@ -100,22 +100,17 @@ s = {"chain_id": 8453,
      "cap_room_usdc": None if cap == 0 else max(0, cap * 10**6 - supply) / 1e6}
 def split():
     """What of `earning_usdc` the owner put in and what is interest; None for both, with the
-    reason, when the history cannot be read to its start."""
+    reason, when Aave's history cannot be read or does not explain the balance."""
     none = {"put_in_usdc": None, "earned_usdc": None}
     if earning == 0:
         return none
     try:
-        got = ledger.position(owner)
-    except ledger.Unavailable as e:
+        got = aavekit.split(Decimal(earning) / 10**6, aavekit.history(owner))
+    except aavekit.Unavailable as e:
         return {**none, "split_detail": str(e)[:200]}
-    if got["put_in"] is None:
-        return {**none, "split_detail": got["detail"][:200]}
-    # The ledger reads a few blocks back: a change since then shows as a different balance.
-    if abs(got["balance"] - earning) > 10_000:
-        return {**none, "split_detail": "the balance changed a moment ago; read again in a few seconds"}
-    total = cents(Decimal(earning) / 10**6)
-    put_in = min(cents(Decimal(got["put_in"]) / 10**6), total)
-    return {"put_in_usdc": float(put_in), "earned_usdc": float(total - put_in)}
+    if got is None:
+        return {**none, "split_detail": "Aave's history does not add up to the balance yet"}
+    return {"put_in_usdc": float(got["put_in"]), "earned_usdc": float(got["earned"])}
 def retire_old_duty():
     """Delete the stable-earn skill's earn-account duty, which wrote the Aave row before
     portfolio.py did. Left running it would keep overwriting the synced row. It only read,

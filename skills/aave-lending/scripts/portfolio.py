@@ -4,9 +4,9 @@
     portfolio.py [--walletid <id>] --address 0x...
 
 One position, USDC lent, at what is lent now, interest included: how much of it the
-owner put in and how much is interest, the APY, and about a week's interest. All of it
-is read on-chain (`ledger.py`); with the chain unreadable the balance and the APY are
-AaveKit's (`aavekit.py`), unsplit.
+owner put in and how much is interest, the APY, and about a week's interest, all from
+Aave's API (`aavekit.py`). With the history unreadable or not yet caught up, the row shows
+the balance and the APY, unsplit.
 
 A wallet that lent before and has taken everything out reports $0 and no position: the
 server leaves a row as it was on `not_used`, so that would keep showing the old balance.
@@ -23,7 +23,6 @@ from decimal import Decimal
 sys.dont_write_bytecode = True
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import aavekit  # noqa: E402
-import ledger  # noqa: E402
 
 LABELS = {
     "put_in": ("Put in", "원금", "本金"),
@@ -76,25 +75,20 @@ def to_portfolio(wallet, pos, as_of=None):
 
 def position(address):
     """{usdc, apy_pct, put_in, earned} for `address`, `usdc` 0 when all of it was taken out, or None
-    when it never lent. Raises aavekit.Unavailable when neither the chain nor AaveKit can say."""
+    when it never lent. Raises aavekit.Unavailable when AaveKit cannot say."""
+    usdc, apy = aavekit.lent(address)
     try:
-        got = ledger.position(address)
-    except ledger.Unavailable:
-        usdc, apy = aavekit.lent(address)
+        events = aavekit.history(address)
+    except aavekit.Unavailable:
         if usdc < aavekit.CENT:
-            # AaveKit cannot tell a wallet that took everything out from one that never lent.
-            raise aavekit.Unavailable("the chain could not be read")
+            # Without the history a wallet that took everything out looks like one that never lent.
+            raise
         return {"usdc": usdc, "apy_pct": apy, "put_in": None, "earned": None}
-    if not got["used"]:
-        return None
-    if got["balance"] < 10_000:
-        return {"usdc": Decimal(0), "apy_pct": None, "put_in": None, "earned": None}
-    out = {"usdc": Decimal(got["balance"]) / 10**6, "apy_pct": ledger.rate(), "put_in": None, "earned": None}
-    if got["put_in"] is not None:
-        total = aavekit.cents(out["usdc"])
-        out["put_in"] = min(aavekit.cents(Decimal(got["put_in"]) / 10**6), total)
-        out["earned"] = total - out["put_in"]
-    return out
+    if usdc < aavekit.CENT:
+        return {"usdc": Decimal(0), "apy_pct": None, "put_in": None, "earned": None} if events else None
+    got = aavekit.split(usdc, events)
+    return {"usdc": usdc, "apy_pct": apy,
+            "put_in": got["put_in"] if got else None, "earned": got["earned"] if got else None}
 
 
 def read(address):

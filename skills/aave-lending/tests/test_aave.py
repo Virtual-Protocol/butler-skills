@@ -1,4 +1,4 @@
-"""Offline checks of scripts/aave.py: the address book, every eth_call and the ledger are stubbed."""
+"""Offline checks of scripts/aave.py: the address book, every eth_call and AaveKit are stubbed."""
 import contextlib
 import io
 import json
@@ -7,11 +7,12 @@ import runpy
 import subprocess
 import sys
 import unittest
+from decimal import Decimal as D
 from unittest import mock
 
 sys.dont_write_bytecode = True
 sys.path.insert(0, str(pathlib.Path(__file__).resolve().parent.parent / "scripts"))
-import ledger  # noqa: E402
+import aavekit  # noqa: E402
 
 SCRIPT = str(pathlib.Path(__file__).resolve().parent.parent / "scripts" / "aave.py")
 
@@ -102,7 +103,7 @@ DUTY = "bdf2fcf7-fd35-41a9-9986-b11865da68b9"
 KIT_USDC = "0x833589fCD6eDb6E08f4c7C32D4f71b54bdA02913"
 
 
-HISTORY = {"balance": 20_000_000, "put_in": 19_500_000, "detail": None}
+HISTORY = [(D("19.5"), "2026-01-01T00:00:00Z")]
 
 
 def run(chain, *args, automation=None, history=HISTORY):
@@ -122,7 +123,7 @@ def run(chain, *args, automation=None, history=HISTORY):
 
     stdout = io.StringIO()
     with mock.patch("urllib.request.urlopen", urlopen), mock.patch.object(sys, "argv", [SCRIPT, *args]), \
-            mock.patch("subprocess.run", automation), mock.patch.object(ledger, "position", position):
+            mock.patch("subprocess.run", automation), mock.patch.object(aavekit, "history", position):
         with contextlib.redirect_stdout(stdout), contextlib.suppress(SystemExit):
             runpy.run_path(SCRIPT, run_name="__main__")
     return json.loads(stdout.getvalue())
@@ -196,13 +197,13 @@ class Split(unittest.TestCase):
         self.assertNotIn("split_detail", s)
 
     def test_a_fresh_supply_has_earned_nothing(self):
-        s = run(Chain(), "status", OWNER, history={**HISTORY, "put_in": 20_000_000})
+        s = run(Chain(), "status", OWNER, history=[(D(20), "2026-01-01T00:00:00Z")])
         self.assertEqual((s["put_in_usdc"], s["earned_usdc"]), (20.0, 0.0))
 
     def test_no_split_still_answers_the_status_and_says_why(self):
-        for history, why in [(ledger.Unavailable("no RPC"), "no RPC"),
-                             ({**HISTORY, "put_in": None, "detail": "history not read to its start: x"}, "not read"),
-                             ({**HISTORY, "balance": 15_000_000}, "changed a moment ago")]:
+        for history, why in [(aavekit.Unavailable("AaveKit answered 503"), "503"),
+                             ([(D(25), "2026-01-01T00:00:00Z")], "does not add up"),
+                             ([(D(1), "2026-01-01T00:00:00Z")], "does not add up")]:
             s = run(Chain(), "status", OWNER, history=history)
             self.assertEqual((s["earning_usdc"], s["put_in_usdc"], s["earned_usdc"]), (20.0, None, None))
             self.assertIn(why, s["split_detail"])

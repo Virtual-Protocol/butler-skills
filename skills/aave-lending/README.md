@@ -28,8 +28,7 @@ Every Aave detail is in this folder. The Butler's rails it uses are generic:
 | File | What it does |
 | --- | --- |
 | `scripts/aave.py` | `status`, `quote`, `supply`, `withdraw`: the market and balances read on-chain, transactions for the pinned contracts built and handed to the wallet |
-| `scripts/ledger.py` | what is lent, split into put in and earned: the wallet's aUSDC changes read back on-chain to the last time it held nothing |
-| `scripts/aavekit.py` | Aave's API (AaveKit): the transaction hashes that help `ledger.py` find its blocks, and the row's balance and APY when the chain cannot be read |
+| `scripts/aavekit.py` | Aave's API (AaveKit): the row's balance and APY, and what is lent split into put in and earned |
 | `scripts/portfolio.py` | the Platforms row, `portfolio/v1` |
 | `references/aave.md` | the market, every field, the risks, what to say |
 | `references/explain.md` | where the yield comes from, in plain words |
@@ -44,25 +43,15 @@ calldata.
 ### Put in and earned
 
 Put in is what went in less what came out since the wallet last held nothing, between 0
-and the balance; earned is the rest. `ledger.py` reads it on-chain, with keyless RPCs.
-aUSDC stores the pool's income index at a wallet's last change. The index only rises, so
-it names one block; the block before it shows the change, and the index of the one before.
-The walk stops at a zero balance. AaveKit's history is not added up because it
+and the balance; earned is the rest. `aavekit.py` adds up AaveKit's history of the
+wallet's USDC supplies and withdrawals, oldest first. A withdrawal carries interest, so
+once withdrawals catch up with what went in the wallet has taken everything out and the
+count starts again: interest from a closed position never shows as earned on a new one.
 
-- lists no aUSDC sent or received directly, which made about 3 wallets in 10 wrong;
-- runs over every position the wallet ever had, so interest from one closed long ago
-  would show as earned a minute after a new supply.
-
-It mainly offers transaction hashes, which turn a search of about 25 reads into 3. Every
-change found is kept in `$BEVO_SKILL_DATA_DIR/aave-lending/<wallet>.json` (90 days unread,
-then removed), so an unchanged wallet costs three reads. A run stops after 20 seconds and
-the next goes on from there; until the walk is done there is no split (`null`, and the row
-leaves both lines out).
-
-With the chain unreadable the row shows AaveKit's balance and APY, unsplit.
-
-Checked live on 2026-12-17 on 32 Base wallets: 21 matched figures proven from receipts,
-none differed, 9 had nothing to compare with, and 2 long ones needed more runs.
+There is no split (`null`, and the row leaves both lines out) when the history cannot be
+read, when it trails a change made a moment ago, or when it cannot explain the balance:
+aUSDC sent to or from the wallet directly is not in it. Interest beyond 30% a year on what
+went in is taken for a supply the history has not caught up with, and refused.
 
 ## The Platforms row
 

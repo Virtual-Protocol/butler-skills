@@ -1,4 +1,4 @@
-"""`scripts/portfolio.py`: what the chain and AaveKit say as `portfolio/v1`, no network."""
+"""`scripts/portfolio.py`: what AaveKit says as `portfolio/v1`, no network."""
 import contextlib
 import io
 import json
@@ -13,7 +13,6 @@ ROOT = pathlib.Path(__file__).resolve().parents[1]
 sys.dont_write_bytecode = True
 sys.path.insert(0, str(ROOT / "scripts"))
 import aavekit  # noqa: E402
-import ledger  # noqa: E402
 import portfolio  # noqa: E402
 
 WALLET = "0x" + "11" * 20
@@ -72,44 +71,46 @@ class ToPortfolio(unittest.TestCase):
 
 
 class Position(unittest.TestCase):
-    def read(self, history, lent=(D(0), None), rate=3.3):
+    LONG_AGO = "2026-01-01T00:00:00Z"
+
+    def read(self, lent, history):
         pick = lambda x: {"side_effect": x} if isinstance(x, Exception) else {"return_value": x}
-        with mock.patch.object(ledger, "position", **pick(history)), mock.patch.object(ledger, "rate", return_value=rate), \
-                mock.patch.object(aavekit, "lent", **pick(lent)):
+        with mock.patch.object(aavekit, "lent", **pick(lent)), mock.patch.object(aavekit, "history", **pick(history)):
             return portfolio.position(WALLET)
 
-    def test_everything_from_the_chain_though_aavekit_has_not_seen_the_supply(self):
-        self.assertEqual(self.read({"balance": 20_504_999, "put_in": 20_000_000, "used": True, "detail": None}),
+    def test_balance_rate_and_split_from_aavekit(self):
+        self.assertEqual(self.read((D("20.504999"), 3.3), [(D(20), self.LONG_AGO)]),
                          {"usdc": D("20.504999"), "apy_pct": 3.3, "put_in": D("20.00"), "earned": D("0.50")})
 
-    def test_put_in_and_earned_add_up_to_the_balance_shown(self):
-        got = self.read({"balance": 10_004_999, "put_in": 10_004_999, "used": True, "detail": None})
-        self.assertEqual((got["put_in"], got["earned"]), (D("10.00"), D("0.00")))
+    def test_a_closed_position_does_not_count_towards_this_one(self):
+        got = self.read((D(5), 3.3), [(D(100), self.LONG_AGO), (D("-100.23"), "2026-06-01T00:00:00Z"),
+                                      (D(5), "2026-12-01T00:00:00Z")])
+        self.assertEqual((got["put_in"], got["earned"]), (D("5.00"), D("0.00")))
 
     def test_everything_taken_out_reports_zero_so_the_row_does_not_keep_the_old_balance(self):
-        for balance in (0, 9_999):
-            got = self.read({"balance": balance, "put_in": 0, "used": True, "detail": None})
+        for usdc in (D(0), D("0.009")):
+            got = self.read((usdc, None), [(D(5), self.LONG_AGO), (D("-5.01"), self.LONG_AGO)])
             out = portfolio.to_portfolio(WALLET, got)
             self.assertEqual((out["valueUsd"], out["positions"], out["orders"]), (0.0, [], []))
 
     def test_a_wallet_that_never_lent_is_not_used(self):
-        self.assertIsNone(self.read({"balance": 0, "put_in": 0, "used": False, "detail": None}))
+        self.assertIsNone(self.read((D(0), None), []))
 
-    def test_a_history_still_being_read_shows_no_split(self):
-        got = self.read({"balance": 20_000_000, "put_in": None, "used": True, "detail": "x"})
+    def test_a_history_that_does_not_add_up_shows_no_split(self):
+        got = self.read((D(20), 3.3), [(D(25), self.LONG_AGO)])
         self.assertEqual((got["usdc"], got["put_in"], got["earned"]), (D(20), None, None))
 
     def test_no_rate_leaves_out_its_lines(self):
-        got = self.read({"balance": 20_000_000, "put_in": 19_000_000, "used": True, "detail": None}, rate=None)
+        got = self.read((D(20), None), [(D(19), self.LONG_AGO)])
         (p,) = portfolio.to_portfolio(WALLET, got)["positions"]
         self.assertEqual([l["key"] for l in p["lines"]], ["put_in", "earned"])
 
-    def test_the_chain_down_falls_back_to_aavekit_unsplit(self):
-        down = ledger.Unavailable("no RPC")
-        self.assertEqual(self.read(down, (D("20.5"), 3.3)), {"usdc": D("20.5"), "apy_pct": 3.3, "put_in": None, "earned": None})
-        for lent in [(D(0), None), aavekit.Unavailable("down")]:
+    def test_history_down_shows_the_balance_unsplit(self):
+        down = aavekit.Unavailable("down")
+        self.assertEqual(self.read((D("20.5"), 3.3), down), {"usdc": D("20.5"), "apy_pct": 3.3, "put_in": None, "earned": None})
+        for lent, history in [((D(0), None), down), (down, [])]:
             with self.assertRaises(aavekit.Unavailable):
-                self.read(down, lent)
+                self.read(lent, history)
 
 
 class Main(unittest.TestCase):

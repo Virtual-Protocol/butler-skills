@@ -10,10 +10,10 @@ The first release of `aave-lending`, which replaces `stable-earn` 0.4.0. Everyth
   gone: the skill runs `scripts/aave.py` on chain 8453. `status` no longer answers
   `venue`.
 - **What they put in and what they earned.** `aave.py status` answers `put_in_usdc` and
-  `earned_usdc` for what is lent now, read on-chain by `scripts/ledger.py` back to the
-  last time nothing was lent. aUSDC sent or received directly is counted, and interest
-  from a position closed before is not. Both are `null`, with the reason in
-  `split_detail`, until the history is read; Butler never works one out.
+  `earned_usdc` for what is lent now, from AaveKit's history of supplies and withdrawals
+  since the last time nothing was lent, so interest from a position closed before is not
+  counted. Both are `null`, with the reason in `split_detail`, when the history cannot
+  explain the balance; Butler never works one out.
 - **The Platforms row comes from a portfolio script**, as every other venue skill's
   does. `scripts/portfolio.py` reports one position, USDC lent, with
   put in, earned, the APY and about a week (labelled in English, Korean and Chinese), on

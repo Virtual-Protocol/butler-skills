@@ -154,8 +154,8 @@ rates, or yield on anything but dollars.
 ### Portfolio
 
 `scripts/portfolio.py` is Butler's Platforms sync, never chat: one Aave row per wallet,
-what is lent with what was put in and what is interest, read on-chain by
-`scripts/ledger.py` as `status` does (`scripts/aavekit.py` when the chain cannot be read). It shows $0 once everything is
+what is lent with what was put in and what is interest, from Aave's API
+(`scripts/aavekit.py`) as `status` does. It shows $0 once everything is
 out. In chat, "my Aave balance" is step 2.
 
 ## Idempotency and retries

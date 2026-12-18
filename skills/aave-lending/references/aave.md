@@ -39,16 +39,17 @@ a mismatch is `address_mismatch`.
 ## Put in and earned
 
 `put_in_usdc` is what went in and has not come out since the wallet last had nothing
-lent, and the rest of `earning_usdc` is interest. aUSDC sent to the wallet directly counts
-as put in. Once more has come out than went in, what is left is all interest. The
-Platforms row shows the same two figures.
+lent, and the rest of `earning_usdc` is interest. Once more has come out than went in,
+what is left is all interest. The Platforms row shows the same two figures.
 
 Interest from a position they closed before is in neither figure: it was paid out with
 that withdrawal. Asked for it, say this shows only what is lent now.
 
-Both are read on-chain by `scripts/ledger.py`. They are `null` while a long history is
-still being read (each `status` reads further) or for a few seconds after a change. Say it
-cannot be split right now, and give `earning_usdc`; never work it out.
+Both come from Aave's own history of the wallet's supplies and withdrawals
+(`scripts/aavekit.py`). They are `null` when that history cannot be read, when it has not
+caught up with a change a moment ago, or when it cannot explain the balance (aUSDC sent to
+or from the wallet directly is not in it). Say it cannot be split right now, and give
+`earning_usdc`; never work it out.
 
 ## Reading the status
 
