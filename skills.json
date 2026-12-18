@@ -2,6 +2,10 @@
   "comment": "The skill half of the butler-skills monorepo. Each skill lives under skills/<name>/ in this repository. Adding or updating a skill is a PR here — merging to main validates every entry and publishes dist/index.json and immutable per-version files to the dist branch. The `name` here must equal the frontmatter `name` in that folder's SKILL.md.",
   "skills": [
     {
+      "name": "aave",
+      "path": "skills/aave"
+    },
+    {
       "name": "aster-dex",
       "path": "skills/aster-dex"
     },
@@ -44,10 +48,6 @@
     {
       "name": "rysk-finance",
       "path": "skills/rysk-finance"
-    },
-    {
-      "name": "stable-earn",
-      "path": "skills/stable-earn"
     },
     {
       "name": "variational",
