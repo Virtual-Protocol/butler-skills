@@ -159,6 +159,8 @@ test("start: one bevo-activity call with the spec and the read-only check; watch
   assert.deepEqual(JSON.parse(argv[argv.indexOf("--spec") + 1]), withdrawSpec(20));
   assert.equal(argv[argv.indexOf("--approval-id") + 1], "77");
   assert.equal(argv[argv.indexOf("--deadline-min") + 1], String(WITHDRAW_DEADLINE_MIN));
+  assert.equal(argv[argv.indexOf("--sync-venue") + 1], "outcome-xyz");
+  assert.equal(argv[argv.indexOf("--sync-wallet") + 1], MAIN);
   assert.deepEqual(argv.slice(argv.indexOf("--")), ["--", "node", "/abs/withdraw.mjs", "--check", "--wallet", MAIN, "--amount", "20", "--nonce", String(NONCE)]);
   assert.equal(out.data.next, "Not on Arbitrum yet. Now call follow_up ...");
   assert.deepEqual(out.data.liveActivity, { activityId: "act-1" });

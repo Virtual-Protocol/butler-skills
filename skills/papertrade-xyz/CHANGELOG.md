@@ -14,6 +14,7 @@
   failed card with no credit fails the bridge `inTransit`. An unanswered read (a Hyperliquid 429 too)
   exits 1, never a failure. It never signs, files a card or writes the transit record.
 - **SKILL.md step 3:** with a `liveActivity` line, do the follow_up line ending its `next`.
+- The live card passes its venue and wallet, so the wallet total refreshes as soon as the card ends.
 
 ## 2.3.0
 

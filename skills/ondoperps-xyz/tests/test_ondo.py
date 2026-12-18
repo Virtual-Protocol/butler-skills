@@ -2842,7 +2842,8 @@ class LiveActivityTest(OndoTest):
                                 "amount": {"amount": "50", "symbol": "USDC"}, "sourceLabel": "Your wallet"})
         self.assertEqual(argv[:4] + argv[5:], [
             "start", "--ref", "ondo:op:1:deposit", "--spec", "--approval-key", "op:1:deposit", "--route", "trade",
-            "--watch", "--card-stage", "0", "--every", "20", "--deadline-min", "120", "--",
+            "--watch", "--card-stage", "0", "--sync-venue", "ondoperps-xyz", "--sync-wallet", self.ondo.checksum(OWNER),
+            "--every", "20", "--deadline-min", "120", "--",
             sys.executable, str(SCRIPT), "deposit-check", "--owner", OWNER.lower(), "--amount", "50",
             "--since", "1800000000"])
         self.assertNotIn("expectMinutes", spec)
@@ -2868,6 +2869,8 @@ class LiveActivityTest(OndoTest):
         self.assertEqual(argv[argv.index("--approval-key") + 1:argv.index("--approval-key") + 4],
                          ["k:withdraw", "--route", "execute"])
         self.assertNotIn("--card-stage", argv)
+        self.assertEqual(argv[argv.index("--sync-venue") + 1], "ondoperps-xyz")
+        self.assertEqual(argv[argv.index("--sync-wallet") + 1], self.ondo.checksum(OWNER))
         self.assertEqual(argv[argv.index("--deadline-min") + 1], "60")
         self.assertEqual(argv[argv.index("--every") + 1], "20")
         self.assertEqual(json.loads(argv[argv.index("--spec") + 1]), {

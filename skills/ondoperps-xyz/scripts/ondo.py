@@ -2823,7 +2823,7 @@ WITHDRAW_WATCHING = ("Ondo has the withdrawal; it has not landed yet, and a live
                      "it lands, bridge it home to Base as step 8 says.")
 
 
-def live_activity(ref, spec, approval, check, deadline_min, card_stage=None):
+def live_activity(ref, spec, approval, check, deadline_min, card_stage=None, sync_wallet=None):
     if IN_DUTY:
         return None
     exe = shutil.which("bevo-activity")
@@ -2831,6 +2831,7 @@ def live_activity(ref, spec, approval, check, deadline_min, card_stage=None):
         return None
     argv = [exe, "start", "--ref", ref, "--spec", json.dumps(spec, separators=(",", ":")), *approval, "--watch",
             *(["--card-stage", str(card_stage)] if card_stage is not None else []),
+            *(["--sync-venue", HUB_NAME, "--sync-wallet", checksum(sync_wallet)] if sync_wallet else []),
             "--every", str(ACTIVITY_EVERY_S), "--deadline-min", str(deadline_min), "--", *check]
     try:
         res = subprocess.run(argv, capture_output=True, text=True, timeout=ACTIVITY_START_S, stdin=subprocess.DEVNULL)
@@ -2863,7 +2864,7 @@ def deposit_activity(owner, amount_text, key, since):
     check = [sys.executable, os.path.abspath(__file__), "deposit-check", "--owner", owner, "--amount", amount_text,
              "--since", str(since)]
     got = live_activity(f"ondo:{key}:deposit", spec, ["--approval-key", f"{key}:deposit", "--route", "trade"], check,
-                        DEPOSIT_DEADLINE_MIN, card_stage=0)
+                        DEPOSIT_DEADLINE_MIN, card_stage=0, sync_wallet=owner)
     if got is None:
         return None
     return {"liveActivity": {"activityId": got["activityId"]}, "next": DEPOSIT_WATCHING + " " + got["next"]}
@@ -2881,7 +2882,7 @@ def withdraw_activity(owner, key, amount_text, result):
     check = [sys.executable, os.path.abspath(__file__), "withdraw-check", "--owner", owner, "--key", key, "--amount",
              amount_text]
     got = live_activity(f"ondo:{key}", spec, ["--approval-key", key, "--route", "execute"], check,
-                        WITHDRAW_DEADLINE_MIN)
+                        WITHDRAW_DEADLINE_MIN, sync_wallet=owner)
     if got is None:
         return result
     return {**result, "liveActivity": {"activityId": got["activityId"]}, "next": WITHDRAW_WATCHING + " " + got["next"]}

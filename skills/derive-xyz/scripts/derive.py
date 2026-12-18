@@ -3891,7 +3891,7 @@ def _last_json(text):
     return {}
 
 
-def live_activity(ref, spec, approval, check, deadline_min, card_stage=None):
+def live_activity(ref, spec, approval, check, deadline_min, card_stage=None, sync_wallet=None):
     if rail.IN_DUTY or rail.AUTO_EXECUTE or os.environ.get("BEVO_SERVICE_ID"):
         return None
     try:
@@ -3900,6 +3900,8 @@ def live_activity(ref, spec, approval, check, deadline_min, card_stage=None):
             return None
         argv = [exe, "start", "--ref", ref, "--spec", json.dumps(spec, separators=(",", ":")), *approval, "--watch",
                 *(["--card-stage", str(card_stage)] if card_stage is not None else []),
+                *(["--sync-venue", rail.HUB_NAME, "--sync-wallet", rail.checksummed(sync_wallet)]
+                  if sync_wallet else []),
                 "--every", str(ACTIVITY_EVERY_SEC), "--deadline-min", str(deadline_min), "--", *check]
         res = subprocess.run(argv, capture_output=True, text=True, timeout=ACTIVITY_START_SEC,
                              stdin=subprocess.DEVNULL)
@@ -3936,7 +3938,7 @@ def deposit_activity(out, key, since):
     check = [sys.executable, os.path.abspath(__file__), "deposit-check", "--wallet", out["wallet"],
              "--amount", amount_text, "--since", str(int(since))]
     got = live_activity("derive:%s" % key, spec, ["--approval-key", key, "--route", "trade"], check,
-                        DEPOSIT_DEADLINE_MIN, card_stage=0)
+                        DEPOSIT_DEADLINE_MIN, card_stage=0, sync_wallet=out["wallet"])
     if got is None:
         return None
     return {"liveActivity": {"activityId": got["activityId"]}, "next": DEPOSIT_WATCHING + " " + got["next"]}
@@ -3952,7 +3954,7 @@ def withdraw_activity(wallet, key, p, record_id, operation_id):
     check = [sys.executable, os.path.abspath(__file__), "withdraw-check", "--wallet", wallet, "--record", record_id,
              "--amount", p["amount"], *(["--operation-id", operation_id] if operation_id else [])]
     got = live_activity("derive:%s" % key, spec, ["--approval-key", p["tag"] + ":action", "--route", "execute"],
-                        check, WITHDRAW_DEADLINE_MIN)
+                        check, WITHDRAW_DEADLINE_MIN, sync_wallet=wallet)
     if got is None:
         return None
     return {"liveActivity": {"activityId": got["activityId"]}, "next": WITHDRAW_WATCHING + " " + got["next"]}

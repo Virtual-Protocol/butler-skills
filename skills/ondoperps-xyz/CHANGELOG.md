@@ -14,6 +14,7 @@
   and reads again; with the session run out, the tick fails as before.
 - **One waiter.** SKILL.md step 3: with a `liveActivity` line from `deposit.py`, do its `next` and never run
   `wait-deposit`; without it, `wait-deposit` is unchanged. Step 9: do the follow_up line ending `next`.
+- The live card passes its venue and wallet, so the wallet total refreshes as soon as the card ends.
 
 ## 0.5.2
 

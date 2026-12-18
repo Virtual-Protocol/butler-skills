@@ -1535,6 +1535,8 @@ class WithdrawLiveActivity(Harness):
         action_key = flag_of(world.card("sign-typed-data"), "--idempotency-key")
         self.assertEqual((flag_of(argv, "--approval-key"), flag_of(argv, "--route")), (action_key, "execute"))
         self.assertNotIn("--card-stage", argv)
+        self.assertEqual((flag_of(argv, "--sync-venue"), flag_of(argv, "--sync-wallet")),
+                         ("derive-xyz", derive.rail.checksummed(OWNER)))
         check = argv[argv.index("--") + 1:]
         [rec] = derive.transit._read()["records"][OWNER.lower()]
         self.assertEqual(check[1:3], [os.path.abspath(derive.__file__), "withdraw-check"])

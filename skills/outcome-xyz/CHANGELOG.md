@@ -6,6 +6,7 @@
 - **New read-only `withdraw.mjs --check --wallet <0x> --amount <usdc> --nonce <ms>`.** Run by the watcher only, never by the model. It reads Hyperliquid's ledger for the withdrawal's nonce and, once it is there, Arbitrum USDC transfers from Hyperliquid's Bridge2 to the wallet after the nonce, and prints the stage updates. It never signs, sends or loads the signer; it exits non-zero when it cannot read.
 - A card waiting on the withdraw signature saves its approval id with the pending step, so the live card links to it after `--resume`.
 - Deposits get no card: both deposit paths usually finish in 1-2 minutes.
+- The live card passes its venue and wallet, so the wallet total refreshes as soon as the card ends.
 
 ## 2.8.0
 

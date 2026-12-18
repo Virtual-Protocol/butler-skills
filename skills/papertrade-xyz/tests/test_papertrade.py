@@ -679,7 +679,8 @@ class LiveActivity(Base):
         self.assertEqual(head[0], "start")
         self.assertIn("--watch", head)
         for flag, value in (("--ref", "pt:t:dep"), ("--approval-key", "t:dep"), ("--route", "trade"),
-                            ("--card-stage", "0"), ("--every", "20"), ("--deadline-min", "120")):
+                            ("--card-stage", "0"), ("--every", "20"), ("--deadline-min", "120"),
+                            ("--sync-venue", "papertrade-xyz"), ("--sync-wallet", pt.s.checksum(OWNER))):
             self.assertEqual(head[head.index(flag) + 1], value, flag)
         spec = json.loads(head[head.index("--spec") + 1])
         self.assertEqual(spec["title"], {"key": "deposit", "venue": "Papertrade"})

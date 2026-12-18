@@ -18,6 +18,7 @@
 - Known limit: a withdrawal's card is usually started by the background run after the chat turn ended, so it
   shows in the main chat (not a side chat), and its `next` reaches the model only on a re-run; the server's end
   push still tells the owner.
+- The live card passes its venue and wallet, so the wallet total refreshes as soon as the card ends.
 
 ## 0.1.2
 

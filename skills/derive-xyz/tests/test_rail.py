@@ -504,6 +504,8 @@ class DepositLiveActivity(unittest.TestCase):
         at = argv.index("--approval-key")
         self.assertEqual(argv[at:at + 4], ["--approval-key", "ot:eth:1:deposit", "--route", "trade"])
         self.assertEqual(argv[argv.index("--card-stage") + 1], "0")
+        self.assertEqual(argv[argv.index("--sync-venue") + 1], "derive-xyz")
+        self.assertEqual(argv[argv.index("--sync-wallet") + 1], rail.checksummed(WALLET))
         spec = json.loads(argv[argv.index("--spec") + 1])
         self.assertEqual(spec["title"], {"key": "deposit", "venue": "Derive"})
         self.assertEqual(spec["stages"], [{"key": "bridge", "chain": "Ethereum"}, {"key": "deposit", "venue": "Derive"}])

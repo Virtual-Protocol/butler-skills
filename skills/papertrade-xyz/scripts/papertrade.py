@@ -2390,7 +2390,7 @@ def deposit_check(owner, amount, since, to, before):
     return deposit_picture(card, credit, pending, before, amount_text)
 
 
-def live_activity(ref, spec, approval, check, deadline_min, card_stage=None):
+def live_activity(ref, spec, approval, check, deadline_min, card_stage=None, sync_wallet=None):
     if IN_DUTY:
         return None
     exe = shutil.which("bevo-activity")
@@ -2398,6 +2398,7 @@ def live_activity(ref, spec, approval, check, deadline_min, card_stage=None):
         return None
     argv = [exe, "start", "--ref", ref, "--spec", json.dumps(spec, separators=(",", ":")), *approval, "--watch",
             *(["--card-stage", str(card_stage)] if card_stage is not None else []),
+            *(["--sync-venue", HUB_NAME, "--sync-wallet", s.checksum(sync_wallet)] if sync_wallet else []),
             "--every", str(ACTIVITY_EVERY_S), "--deadline-min", str(deadline_min), "--", *check]
     try:
         res = subprocess.run(argv, capture_output=True, text=True, timeout=ACTIVITY_START_S, stdin=subprocess.DEVNULL)
@@ -2424,7 +2425,7 @@ def deposit_activity(owner, amount_text, key, to, before, since):
         check = [sys.executable, os.path.abspath(__file__), "deposit-check", "--owner", owner, "--amount",
                  amount_text, "--since", str(int(since)), "--to", to, "--before", _plain(before)]
         got = live_activity(ref, spec, ["--approval-key", key, "--route", "trade"], check, DEPOSIT_DEADLINE_MIN,
-                            card_stage=0)
+                            card_stage=0, sync_wallet=owner)
     except Exception:
         return None
     if got is None:
