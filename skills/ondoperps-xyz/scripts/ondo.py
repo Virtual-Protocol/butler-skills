@@ -2829,11 +2829,11 @@ def live_activity(ref, spec, approval, check, deadline_min, card_stage=None, syn
     exe = shutil.which("bevo-activity")
     if exe is None:
         return None
-    argv = [exe, "start", "--ref", ref, "--spec", json.dumps(spec, separators=(",", ":")), *approval, "--watch",
-            *(["--card-stage", str(card_stage)] if card_stage is not None else []),
-            *(["--sync-venue", HUB_NAME, "--sync-wallet", checksum(sync_wallet)] if sync_wallet else []),
-            "--every", str(ACTIVITY_EVERY_S), "--deadline-min", str(deadline_min), "--", *check]
     try:
+        argv = [exe, "start", "--ref", ref, "--spec", json.dumps(spec, separators=(",", ":")), *approval, "--watch",
+                *(["--card-stage", str(card_stage)] if card_stage is not None else []),
+                *(["--sync-venue", HUB_NAME, "--sync-wallet", checksum(sync_wallet)] if sync_wallet else []),
+                "--every", str(ACTIVITY_EVERY_S), "--deadline-min", str(deadline_min), "--", *check]
         res = subprocess.run(argv, capture_output=True, text=True, timeout=ACTIVITY_START_S, stdin=subprocess.DEVNULL)
         if res.returncode != 0:
             return None

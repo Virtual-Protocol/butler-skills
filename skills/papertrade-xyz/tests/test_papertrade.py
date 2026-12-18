@@ -719,13 +719,13 @@ class LiveActivity(Base):
     def test_s3_a_missing_or_failing_helper_changes_nothing(self):
         args = self.card_args()
         self.assertEqual(self.send(args), (0, FILED))
-        pt.ACTIVITY_START_S = 0.5
         off = json.dumps({"ok": True, "enabled": False, "activityId": None}) + "\n"
         duty = json.dumps({"ok": True, "enabled": False, "activityId": None, "duty": True, "next": "poll"}) + "\n"
         no_watch = json.dumps({"ok": True, "enabled": True, "activityId": "act-1"}) + "\n"
         for body, code, sleep in ((ENABLED, 1, 0), ("not json", 0, 0), (off, 0, 0), (duty, 0, 0),
                                   (no_watch, 0, 0), (ENABLED, 0, 2)):
             with self.subTest(body=body, code=code, sleep=sleep):
+                pt.ACTIVITY_START_S = 0.5 if sleep else 5
                 self.helper(body, code, sleep)
                 self.assertEqual(self.send(args), (0, FILED))
                 self.assertIsNotNone(self.recorded(self.activity_argv))

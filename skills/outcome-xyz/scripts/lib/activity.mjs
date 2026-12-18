@@ -1,4 +1,6 @@
 import { spawnSync } from "node:child_process";
+import { basename } from "node:path";
+import { fileURLToPath } from "node:url";
 import {
   ARBITRUM_CHAIN_ID,
   ARBITRUM_USDC,
@@ -159,6 +161,8 @@ export function lastJsonObject(text) {
   return null;
 }
 
+const SKILL_NAME = basename(fileURLToPath(new URL("../..", import.meta.url)));
+
 export function startWithdrawActivity(envelope, { key, rec, walletScope, script, watching }, deps = {}) {
   try {
     const { spawn = spawnSync, env = process.env, now = Date.now(), timeoutMs = START_TIMEOUT_MS } = deps;
@@ -177,7 +181,7 @@ export function startWithdrawActivity(envelope, { key, rec, walletScope, script,
       ...approval,
       "--watch",
       "--sync-venue",
-      "outcome-xyz",
+      SKILL_NAME,
       "--sync-wallet",
       rec.mainWallet,
       "--every",
