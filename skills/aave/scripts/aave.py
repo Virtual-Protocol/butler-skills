@@ -114,7 +114,8 @@ def split():
     return {"put_in_usdc": float(got["put_in"]), "earned_usdc": float(got["earned"])}
 def retire_old_duty():
     """Delete the stable-earn skill's earn-account duty, which wrote the Aave row before
-    portfolio.py did. Left running it would keep overwriting the synced row. It only read,
+    portfolio.py did. The server keeps it from writing over the synced row, but left running
+    it can still delete the row when it reads $0. It only read,
     so it goes without asking (a read-only duty of a replaced skill)."""
     try:
         r = subprocess.run(["bevo-automation", "list"], capture_output=True, text=True, timeout=30)

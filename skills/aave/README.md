@@ -95,8 +95,9 @@ wallet that never lent answers that.
 ### Moving owners off stable-earn
 
 `stable-earn` wrote the same row from a duty, `earn-account@2`, on the same key (owner,
-`app.aave.com`, wallet). Left running, it would overwrite the synced row every 15
-minutes. `aave.py status` lists the owner's duties and deletes every `earn-account@*`
+`app.aave.com`, wallet). The server keeps it from writing over the synced row, but left
+running it can still delete the row when it reads $0, until the next sync puts it back.
+`aave.py status` lists the owner's duties and deletes every `earn-account@*`
 one, which only ever read; `old_duty` says how it went. The row itself is not removed:
 the sync writes over it.
 
