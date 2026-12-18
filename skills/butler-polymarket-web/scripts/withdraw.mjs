@@ -1,3 +1,5 @@
+import { spawnSync } from "node:child_process";
+import { fileURLToPath } from "node:url";
 import {
   KEY_FLAGS,
   SkillError,
@@ -23,6 +25,8 @@ import {
   BRIDGE_SUPPORT,
   MAX_WITHDRAW_USD,
   MIN_WITHDRAW_USD,
+  TX_DEAD,
+  TX_DONE,
   baseUsdcBalance,
   bridgeQuote,
   bridgeTxFor,
@@ -30,14 +34,18 @@ import {
   depositWalletOf,
   netFrom,
   readBalances,
+  relayerTx,
   withdrawToBaseCalls,
 } from "./lib/pm.mjs";
-import { BRIDGE_CHANGED, batchStatus, bridgeRecheck, publicBatch, runBatch } from "./lib/batch.mjs";
+import { BRIDGE_CHANGED, batchStatus, bridgeRecheck, lastJsonObject, publicBatch, runBatch } from "./lib/batch.mjs";
 import { patchItem, readItem, relayerReady } from "./lib/vault.mjs";
 
 const KIND = "withdrawToBase";
 const POLL_MS = 30_000;
 const DELAYED_MS = 30 * 60_000;
+const EXPECT_MS = 10 * 60_000;
+const START_TIMEOUT_MS = 20_000;
+const SELF = fileURLToPath(import.meta.url);
 const IN_FLIGHT = new Set(["not_seen", "DEPOSIT_DETECTED", "PROCESSING", "ORIGIN_TX_CONFIRMED", "SUBMITTED"]);
 
 async function safeBaseBalance(net, owner) {
@@ -87,7 +95,138 @@ function received(rec, baseNowMicro) {
   return delta > 0n && delta <= BigInt(rec.amountMicro) ? fromMicro(delta) : null;
 }
 
-await runScript(async () => {
+const stageUpdate = (index, state, tx = null) => ({ stage: { index, state, ...(tx ? { tx } : {}) } });
+
+function pictureFor(rec, { relayer, bridge, baseNowMicro }) {
+  const amount = { amount: String(fromMicro(BigInt(rec.amountMicro))), symbol: "USDC" };
+  const out = [];
+  if (rec.state === "dead" || rec.state === "failed" || (relayer && TX_DEAD.has(relayer.state))) {
+    const why = rec.why ?? relayer?.error ?? "the relayer did not run it";
+    out.push({
+      ...stageUpdate(0, "failed"),
+      failure: { moneyAt: "source", moneyAtLabel: "Polymarket", amount, reasonCode: "withdrawFailed", reason: `Polymarket did not run it: ${why}`.slice(0, 300) },
+    });
+    return { updates: out, final: true };
+  }
+  const confirmed = rec.state === "confirmed" || relayer?.state === TX_DONE;
+  if (!confirmed) {
+    out.push(stageUpdate(0, "active"));
+    return { updates: out, final: false };
+  }
+  const hash = rec.hash ?? relayer?.hash ?? null;
+  const polygon = typeof hash === "string" && /^0x[0-9a-fA-F]{64}$/.test(hash) ? { hash, chainId: 137 } : null;
+  out.push(stageUpdate(0, "done"));
+  const arrival = rec.arrival ?? bridge;
+  const before = rec.baseBeforeMicro === null || rec.baseBeforeMicro === undefined ? null : BigInt(rec.baseBeforeMicro);
+  const now = baseNowMicro === null || baseNowMicro === undefined ? null : BigInt(baseNowMicro);
+  const landed = arrival?.status === "COMPLETED" || (now !== null && landedOnBase(BigInt(rec.amountMicro), before, now, arrival?.seen === true));
+  if (arrival?.status === "FAILED") {
+    out.push({
+      ...stageUpdate(1, "failed"),
+      failure: { moneyAt: "inTransit", moneyAtLabel: "Polymarket bridge", amount, reasonCode: "bridgeFailed", reason: `Polymarket's bridge reports this withdraw as FAILED. Support: ${BRIDGE_SUPPORT}` },
+    });
+    return { updates: out, final: true };
+  }
+  if (landed) {
+    const got = received(rec, now === null ? null : now.toString()) ?? rec.arrival?.receivedUsd ?? null;
+    const baseHash = arrival?.txHash;
+    const baseTx = typeof baseHash === "string" && /^0x[0-9a-fA-F]{64}$/.test(baseHash) ? { hash: baseHash, chainId: 8453 } : null;
+    out.push({ ...stageUpdate(1, "done", baseTx), ...(got ? { received: { amount: String(got), symbol: "USDC" } } : {}) });
+    return { updates: out, final: true };
+  }
+  out.push(stageUpdate(1, "waiting", polygon));
+  return { updates: out, final: false };
+}
+
+async function checkWithdraw(key) {
+  const last = process.env.BEVO_ACTIVITY_LAST === "1";
+  const rec = readCache("batches", `${key}:withdraw`);
+  if (!rec || rec.kind !== KIND) {
+    if (last) return { updates: [], expectBy: null, final: false };
+    throw new SkillError("NOT_SUBMITTED", "No withdraw was filed under this key; nothing to read.");
+  }
+  const expectBy = rec.submittedAt ? new Date(Number(rec.submittedAt) + EXPECT_MS).toISOString() : null;
+  const submitted = Boolean(rec.txId) || rec.state === "confirmed" || rec.state === "failed" || rec.state === "dead";
+  if (!submitted) {
+    if (last) return { updates: [], expectBy, final: false };
+    throw new SkillError("NOT_SUBMITTED", "This withdraw has not reached the relayer yet; nothing to read.");
+  }
+  const net = netFrom(await loadSigner());
+  const seen = { relayer: null, bridge: null, baseNowMicro: null };
+  try {
+    if (rec.txId && rec.state !== "dead" && rec.state !== "failed") {
+      seen.relayer = await relayerTx(net, rec.txId);
+      if (!seen.relayer) throw new SkillError("UNEXPECTED", "Polymarket's relayer does not know this transaction yet.");
+    }
+    const confirmed = rec.state === "confirmed" || seen.relayer?.state === TX_DONE;
+    if (confirmed && !rec.arrival) {
+      seen.bridge = await bridgeTxFor(net, rec.bridgeAddress, BigInt(rec.amountMicro), rec.submittedAt);
+      seen.baseNowMicro = await safeBaseBalance(net, rec.owner);
+    }
+  } catch (err) {
+    if (!last) throw err;
+  }
+  const picture = pictureFor(rec, seen);
+  return { updates: picture.updates, expectBy, final: picture.final };
+}
+
+function startLiveActivity(envelope, { key, rec, amountUsd, watching }) {
+  if (!rec.txId && rec.state !== "confirmed") return envelope;
+  try {
+    const spec = {
+      title: { key: "withdraw", venue: "Polymarket" },
+      stages: [{ key: "withdraw", venue: "Polymarket" }, { key: "bridge", chain: "Base" }],
+      expectMinutes: 10,
+      amount: { amount: String(amountUsd), symbol: "USDC" },
+      sourceLabel: "Polymarket",
+      route: { from: "Polymarket", to: "Your wallet on Base" },
+    };
+    const approval = /^\d+$/.test(String(rec.approvalId ?? "")) ? ["--approval-id", String(rec.approvalId)] : [];
+    const argv = [
+      "start",
+      "--ref",
+      `pm:${key}:withdraw`,
+      "--spec",
+      JSON.stringify(spec),
+      ...approval,
+      "--watch",
+      "--every",
+      "20",
+      "--deadline-min",
+      "45",
+      "--",
+      "node",
+      SELF,
+      "--check",
+      "--idempotency-key",
+      key,
+    ];
+    const res = spawnSync("bevo-activity", argv, { encoding: "utf8", timeout: START_TIMEOUT_MS, stdio: ["ignore", "pipe", "ignore"] });
+    if (res.error || res.status !== 0) return envelope;
+    const got = lastJsonObject(res.stdout);
+    if (got?.ok !== true || got.enabled !== true || !got.activityId || typeof got.watch?.next !== "string") return envelope;
+    return {
+      ...envelope,
+      data: { ...envelope.data, next: `${watching} ${got.watch.next}`, liveActivity: { activityId: got.activityId } },
+    };
+  } catch {
+    return envelope;
+  }
+}
+
+const CHECKING = process.argv.slice(2).includes("--check");
+
+if (CHECKING) {
+  await runScript(
+    async () => {
+      const args = parseArgs(process.argv.slice(2), { ...KEY_FLAGS, amount: { type: "string" }, all: { type: "boolean" }, check: { type: "boolean" } });
+      return { ok: true, ...(await checkWithdraw(idempotencyKeyFrom(args, "withdraw"))) };
+    },
+    { bare: true },
+  );
+}
+
+if (!CHECKING) await runScript(async () => {
   const args = parseArgs(process.argv.slice(2), { ...KEY_FLAGS, amount: { type: "string" }, all: { type: "boolean" } });
   if ((args.amount === undefined) === !args.all) throw badArgs("pass --amount N or --all");
   const key = idempotencyKeyFrom(args, "withdraw");
@@ -192,12 +331,14 @@ await runScript(async () => {
     return okEnvelope(status, { ...base, approvalId: rec.approvalId ?? null, next: `Tell the owner to approve the card, then run this same command again. Nothing has left Polymarket yet.${rest}` });
   }
   if (status !== "done") {
-    return okEnvelope("in_progress", {
+    const envelope = okEnvelope("in_progress", {
       ...base,
       arrived: false,
       batch: publicBatch(rec),
       next: `Polymarket's relayer has the withdraw but has not confirmed it. Nothing has arrived. Run this same command again in a minute; it never signs twice.${rest}`,
     });
+    const watching = `Polymarket's relayer has the withdraw but has not confirmed it. Nothing has arrived.${rest}`;
+    return probe.walletScope === "main" ? startLiveActivity(envelope, { key, rec, amountUsd, watching }) : envelope;
   }
   if (!rec.confirmedAt) {
     rec = { ...rec, confirmedAt: Date.now() };
@@ -235,7 +376,7 @@ await runScript(async () => {
     });
   }
   const delayed = Date.now() - Number(rec.confirmedAt) > DELAYED_MS;
-  return okEnvelope("on_the_way", {
+  const onTheWay = okEnvelope("on_the_way", {
     ...base,
     arrived: false,
     bridge: { address: rec.bridgeAddress, status: seen.status },
@@ -248,4 +389,10 @@ await runScript(async () => {
         : "It left Polymarket and is on its way. It has NOT arrived. Run the same command again later."
     }${rest}`,
   });
+  const watching = `${
+    delayed
+      ? "It left Polymarket and is on its way. It has NOT arrived. It is taking longer than usual: give the owner the support link."
+      : "It left Polymarket and is on its way. It has NOT arrived."
+  }${rest}`;
+  return probe.walletScope === "main" ? startLiveActivity(onTheWay, { key, rec, amountUsd, watching }) : onTheWay;
 }, { syncPlatforms: true });

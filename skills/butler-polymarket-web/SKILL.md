@@ -1,7 +1,7 @@
 ---
 name: butler-polymarket-web
 description: "Bet on Polymarket for your owner: trending markets and odds, your own Polymarket account, bet, sell, claim, fund and withdraw. Runs scripts; orders leave from the owner's country."
-version: 1.0.4
+version: 1.1.0
 metadata: {"butler":{"moneyMoving":true,"keywords":["polymarket","prediction market","trending on polymarket","polymarket odds","bet on","polymarket bet","buy yes","buy no","my polymarket","sell my polymarket","claim polymarket","withdraw from polymarket","deposit to polymarket"],"requires":{"bins":["acp","bevo-wallet","bevo-proxy","node","npm"]},"venue":{"id":"polymarket","precheck":["node","scripts/venue.mjs","precheck"],"withdraw":["node","scripts/venue.mjs","withdraw"]},"portfolio":{"script":"scripts/portfolio.mjs","site":"https://polymarket.com","name":"Polymarket","chains":["evm"]},"templates":["polymarket-bet"]}}
 ---
 
@@ -144,9 +144,10 @@ a share minimum. Under $1 is refused: say so and ask; never raise the amount you
    node "${BEVO_SKILLS_DIR:-$HOME/skills}/butler-polymarket-web/scripts/withdraw.mjs" --amount 10 --idempotency-key pm-wd-1208-1035
    ```
 
-   One card. $3 to $10,000 a time; `--all` takes all of it (up to $10,000). `pending_owner_signature` → the owner approves, then
-   the SAME command. `in_progress` or `on_the_way` → it has NOT arrived: say "on its way" and run the
-   SAME command later. Say "arrived" only on `arrived`. `BRIDGE_FAILED` → give the owner `data.support`.
+   One card. `--all` takes all of it. `pending_owner_signature` → the owner approves, then the SAME
+   command. `in_progress` or `on_the_way` → it has NOT arrived: say "on its way"; do the follow_up
+   line ending `data.next` if any, else run the SAME command later. Say "arrived" only on `arrived`.
+   `BRIDGE_FAILED` → give the owner `data.support`.
 
 10. [FIXED] **Stop Butler trading** (revokes the trading key; cash and shares stay):
 
@@ -198,8 +199,7 @@ Full table: `references/failures.md`.
 ## Limits
 
 - Polymarket on Polygon. Market (FAK) orders only, at least $1 a buy; no limit orders, no cancels.
-- Deposits: USDC on Base, at least $3. Withdrawals: only to this wallet, as USDC on Base, $3 to
-  $10,000 each.
+- Deposits: USDC on Base, at least $3. Withdrawals: $3 to $10,000 each, to this wallet only.
 - The trading key lasts 180 days; renew it in its last 14 days (one card on the main wallet).
 - A share pays $1 if its outcome happens, else $0.
 

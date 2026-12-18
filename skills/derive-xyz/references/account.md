@@ -124,6 +124,9 @@ moves nothing and still costs a fee.
   fee, capped at $1 and about $1 whatever the size (seen: $2 withdrawn, $0.99986
   arrived). Derive's balance can show the money leaving a few minutes late; until it lands,
   `account` lists it in `withdrawalsOnTheWay`. On a small amount the fee is most of it.
+- When the answer that sent it carries `liveActivity`, a live card in the owner's chat follows
+  it until Derive's payout lands on Ethereum: do the follow_up line ending its `next` instead
+  of re-reading the account to wait.
 - Bringing it to Base is the `:home` card, filed once it shows in `ethereum.usdc`, for the
   amount that arrived. Under $2 arrived, file no `:home`: the trade refuses less, so the
   USDC stays in their Ethereum wallet; say so. The trade also has its own fee

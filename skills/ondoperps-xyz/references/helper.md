@@ -122,6 +122,7 @@ hurry the first.
 | `deposit-plan` | the deposit address for this account, with `network`, `chainId` and `amountUsd` for the send |
 | `deposits`, `withdrawals` | the newest 20 of each with their `status` |
 | `wait-deposit --amount <USD> [--trade-id <id>]` | starts a background waiter for this deposit and answers its `pid`, `log` and `next` at once; the waiter only reads `deposits` (on the kept key, never signing in) and exits on `credited`, `failed`, `timeout` (`--timeout`, 900s) or `unreadable` |
+| `deposit-check`, `withdraw-check` | internal: run only by the live card's watcher, never by hand. One Ondo read on the kept API key (`deposits`, or the withdrawal's status by its key); no sign-in, no card; if Ondo says the kept key is gone and the session is live, it makes and saves one new key first, deleting no other. Prints `{"updates", "expectBy"?, "final"}` |
 | `withdraw` | prepares sending USDC (`--amount` to 6 decimals, or `--all` for all the free cash less the fee; positions stay open, unlike the teardown's `venue.py withdraw --all`) from the Ondo account to the owner's wallet; confirmed, it reads the wallet's USDC on Ethereum (a failed read sends nothing), adds that wallet to Ondo's address book the first time and files the withdrawal. Refused while another withdrawal card waits, or (unless `--another`) while an earlier withdrawal has not landed |
 
 ## The quote, field by field

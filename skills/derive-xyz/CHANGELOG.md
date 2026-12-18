@@ -1,5 +1,30 @@
 # Changelog
 
+## 0.2.0
+
+- **A chat deposit and a chat withdrawal each show as a live activity.** `deposit` starts one live card right
+  after it files the `acp trade` card (the bridge to Ethereum, then Derive's credit), since that card sends the
+  money once the owner approves. `withdraw` starts one only once Derive took the withdrawal
+  (`private/withdraw` answered), because its two cards only sign; one stage, Derive paying out on Ethereum.
+  Each adds `liveActivity.activityId` and a `next` ending in a follow_up line. With no helper, a failing helper,
+  the server flag off, or in a duty, the answers are unchanged.
+- **New read-only `deposit-check` and `withdraw-check`.** Run by the card's watcher only. A deposit is read from
+  Derive's own listing (its pending deposits, done once Derive's on-chain action is applied), the same signal the
+  Platforms row's money in transit uses. A withdrawal is read from the transit ledger's proof (Derive's payout
+  transfer on Ethereum, or Derive's history saying it settled), the same one `withdrawalsOnTheWay` uses. They
+  never sign, file a card or send anything to Derive.
+- SKILL.md step 8: do the follow_up line ending `next`, if any. Step 7 no longer repeats that a withdrawal is two
+  cards (its `card_line` says so), which keeps SKILL.md within its 12,000 characters.
+- Known limit: a withdrawal's card is usually started by the background run after the chat turn ended, so it
+  shows in the main chat (not a side chat), and its `next` reaches the model only on a re-run; the server's end
+  push still tells the owner.
+- The live card passes its venue and wallet, so the wallet total refreshes as soon as the card ends.
+- **An account opened by a first deposit is read before `setup`.** The Platforms sync answered
+  `NO_CREDENTIAL` for a Derive account this butler holds no trading key for, so the server stored the row as
+  $0 and the owner's total dropped by the whole deposit until setup ran. It now reads such an account
+  keylessly (`public/margin_watch`, the read the close-out already uses): its worth is Derive's own, and
+  `orders` is null since Derive shows resting orders only to a key.
+
 ## 0.1.2
 
 - **A duty can trade from the owner's main wallet when they ask for it.** It buys, sells and closes in

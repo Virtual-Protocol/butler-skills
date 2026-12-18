@@ -1,7 +1,7 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { spawnSync } from "node:child_process";
-import { mkdtempSync, readFileSync, readdirSync, writeFileSync } from "node:fs";
+import { chmodSync, mkdtempSync, readFileSync, readdirSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
@@ -283,12 +283,13 @@ const B1 = "0x23566f8b2E82aDfCf01846E54899d110e97AC053";
 const B2 = getAddress("0x2e54000000000000000000000000000000007a40");
 const WD = ["--amount", "10", "--idempotency-key", "e2e-wd-1"];
 
-function wdState({ signMode = "sign", bridge = B1, status = null, base = 0, baseWords = null, skewMs = 0, rows: given = null, cash = 50_000_000 } = {}) {
+function wdState({ signMode = "sign", bridge = B1, status = null, base = 0, baseWords = null, skewMs = 0, rows: given = null, cash = 50_000_000, relayerState = "STATE_CONFIRMED", walletScope = "main" } = {}) {
   const rows = given ?? (status ? [{ fromAmountBaseUnit: "10000000", toChainId: "8453", status, createdTimeMs: Date.now(), ...(status === "COMPLETED" ? { txHash: "0xbasehash" } : {}) }] : []);
   return {
     owner,
     ownerKey: OWNER_KEY,
     signMode,
+    walletScope,
     refuseCode: "POLYMARKET_BRIDGE_UNAVAILABLE",
     fastClock: true,
     skewMs,
@@ -303,7 +304,7 @@ function wdState({ signMode = "sign", bridge = B1, status = null, base = 0, base
       { kind: "direct", path: "/status/", json: { transactions: rows, nextCursor: null } },
       { kind: "direct", path: "/v1/account/transactions/params", json: { address: owner, nonce: "3" } },
       { kind: "proxy", path: "/submit", json: { state: "STATE_NEW", transactionID: "tx-1" } },
-      { kind: "direct", path: "/v1/account/transactions/tx-1", json: { transaction_id: "tx-1", state: "STATE_CONFIRMED", transaction_hash: `0x${"ab".repeat(32)}` } },
+      { kind: "direct", path: "/v1/account/transactions/tx-1", json: { transaction_id: "tx-1", state: relayerState, transaction_hash: `0x${"ab".repeat(32)}` } },
     ],
   };
 }
@@ -778,4 +779,198 @@ test("SKILL.md stays inside the hub's limits: body at most 12,000 characters, at
   assert.ok(body.length <= 12_000, `SKILL.md body is ${body.length} characters`);
   const files = spawnSync("git", ["-C", ROOT, "ls-files"], { encoding: "utf8" }).stdout.trim().split("\n");
   assert.ok(files.length <= 50, `${files.length} files`);
+});
+
+const POLYGON_HASH = `0x${"ab".repeat(32)}`;
+
+function fakeActivity(body) {
+  const bin = mkdtempSync(join(tmpdir(), "pm-bin-"));
+  const argvFile = join(bin, "argv.json");
+  const file = join(bin, "bevo-activity");
+  writeFileSync(file, `#!/bin/sh\nnode -e 'require("fs").writeFileSync(process.argv[1], JSON.stringify(process.argv.slice(2)))' "${argvFile}" "$@"\n${body}\n`);
+  chmodSync(file, 0o755);
+  return { bin, argv: () => JSON.parse(readFileSync(argvFile, "utf8")) };
+}
+
+const withPath = (fake) => ({ PATH: `${fake.bin}:${process.env.PATH}` });
+const ENABLED = `echo '{"ok":true,"enabled":true,"activityId":"act-1","ref":"r","state":"active","stages":[],"watch":{"pid":4242,"log":"/tmp/l","next":"Call follow_up with pid 4242 and do what it says."}}'`;
+
+test("withdraw live activity: a fake bevo-activity adds the watch line and activityId to on_the_way and in_progress", () => {
+  const fake = fakeActivity(ENABLED);
+  const dir = mkdtempSync(join(tmpdir(), "pm-wd-"));
+  run("withdraw.mjs", WD, wdState({ signMode: "card" }), dir);
+  const sent = run("withdraw.mjs", WD, wdState({ status: "PROCESSING" }), dir, withPath(fake));
+  assert.equal(sent.out.status, "on_the_way", JSON.stringify(sent.out));
+  assert.equal(sent.out.data.next, "It left Polymarket and is on its way. It has NOT arrived. Call follow_up with pid 4242 and do what it says.");
+  assert.doesNotMatch(sent.out.data.next, /again/);
+  assert.deepEqual(sent.out.data.liveActivity, { activityId: "act-1" });
+  const argv = fake.argv();
+  assert.equal(argv[0], "start");
+  assert.equal(argv[argv.indexOf("--ref") + 1], "pm:e2e-wd-1:withdraw");
+  assert.deepEqual(JSON.parse(argv[argv.indexOf("--spec") + 1]), {
+    title: { key: "withdraw", venue: "Polymarket" },
+    stages: [{ key: "withdraw", venue: "Polymarket" }, { key: "bridge", chain: "Base" }],
+    expectMinutes: 10,
+    amount: { amount: "10", symbol: "USDC" },
+    sourceLabel: "Polymarket",
+    route: { from: "Polymarket", to: "Your wallet on Base" },
+  });
+  assert.ok(argv.includes("--watch"));
+  assert.equal(argv[argv.indexOf("--every") + 1], "20");
+  assert.equal(argv[argv.indexOf("--deadline-min") + 1], "45");
+  const tail = argv.slice(argv.indexOf("--") + 1);
+  assert.equal(tail[0], "node");
+  assert.ok(tail[1].endsWith("/scripts/withdraw.mjs"));
+  assert.deepEqual(tail.slice(2), ["--check", "--idempotency-key", "e2e-wd-1"]);
+
+  const dir2 = mkdtempSync(join(tmpdir(), "pm-wd-"));
+  const pending = run("withdraw.mjs", ["--amount", "10", "--idempotency-key", "e2e-wd-2"], wdState({ relayerState: "STATE_NEW" }), dir2, withPath(fake));
+  assert.equal(pending.out.status, "in_progress", JSON.stringify(pending.out));
+  assert.match(pending.out.data.next, /Call follow_up with pid 4242/);
+  assert.doesNotMatch(pending.out.data.next, /again|same command/i);
+  assert.equal(pending.out.data.next, "Polymarket's relayer has the withdraw but has not confirmed it. Nothing has arrived. Call follow_up with pid 4242 and do what it says.");
+  assert.deepEqual(pending.out.data.liveActivity, { activityId: "act-1" });
+});
+
+test("withdraw live activity: no helper, a failing helper, a flag-off helper or bad JSON leave the answer exactly as before", () => {
+  const plain = run("withdraw.mjs", WD, wdState({ status: "PROCESSING" }));
+  assert.equal(plain.out.data.liveActivity, undefined);
+  for (const body of ["exit 3", `echo '{"ok":true,"enabled":false,"activityId":null}'`, "echo not-json", `echo '{"ok":true,"enabled":true,"activityId":"a"}'`, `echo '{"ok":false,"code":"x"}'; exit 1`]) {
+    const fake = fakeActivity(body);
+    const r = run("withdraw.mjs", WD, wdState({ status: "PROCESSING" }), mkdtempSync(join(tmpdir(), "pm-wd-")), withPath(fake));
+    assert.equal(r.stdout, plain.stdout, body);
+    assert.equal(r.code, plain.code);
+  }
+});
+
+test("withdraw live activity: not started for arrived, a card, or a duty wallet", () => {
+  const fake = fakeActivity(ENABLED);
+  const done = run("withdraw.mjs", WD, wdState({ status: "COMPLETED" }), mkdtempSync(join(tmpdir(), "pm-wd-")), withPath(fake));
+  assert.equal(done.out.status, "arrived");
+  assert.equal(done.out.data.liveActivity, undefined);
+  const card = run("withdraw.mjs", WD, wdState({ signMode: "card" }), mkdtempSync(join(tmpdir(), "pm-wd-")), withPath(fake));
+  assert.equal(card.out.status, "pending_owner_signature");
+  assert.equal(card.out.data.liveActivity, undefined);
+  const duty = run("withdraw.mjs", WD, wdState({ status: "PROCESSING", walletScope: "duty" }), mkdtempSync(join(tmpdir(), "pm-wd-")), withPath(fake));
+  assert.equal(duty.out.status, "on_the_way", JSON.stringify(duty.out));
+  assert.equal(duty.out.data.liveActivity, undefined);
+});
+
+function filed(relayerState, extra = {}) {
+  const dir = mkdtempSync(join(tmpdir(), "pm-wd-"));
+  run("withdraw.mjs", WD, wdState({ signMode: "card" }), dir);
+  const first = run("withdraw.mjs", WD, wdState({ relayerState, ...extra }), dir);
+  return { dir, first };
+}
+
+const CHECK = ["--check", "--idempotency-key", "e2e-wd-1"];
+
+function assertReadOnly(r) {
+  assert.equal(signs(r), 0);
+  assert.equal(submits(r), 0);
+  assert.equal(count(r, (c) => c.path === "/withdraw" || c.kind === "vault-write" || c.kind === "send"), 0);
+}
+
+test("withdraw --check: relayer pending is stage 0 active, nothing signed or sent", () => {
+  const { dir } = filed("STATE_NEW");
+  const r = run("withdraw.mjs", CHECK, wdState({ relayerState: "STATE_NEW" }), dir);
+  assert.equal(r.code, 0, r.stdout);
+  assert.deepEqual(r.out.updates, [{ stage: { index: 0, state: "active" } }]);
+  assert.equal(r.out.final, false);
+  assert.ok(Date.parse(r.out.expectBy) > Date.now());
+  assertReadOnly(r);
+});
+
+test("withdraw --check: relayer confirmed is stage 0 done and stage 1 waiting with the Polygon tx", () => {
+  const { dir } = filed("STATE_CONFIRMED", { status: "PROCESSING" });
+  const r = run("withdraw.mjs", CHECK, wdState({ status: "PROCESSING" }), dir);
+  assert.equal(r.code, 0, r.stdout);
+  assert.deepEqual(r.out.updates, [{ stage: { index: 0, state: "done" } }, { stage: { index: 1, state: "waiting", tx: { hash: POLYGON_HASH, chainId: 137 } } }]);
+  assert.equal(r.out.final, false);
+  const again = run("withdraw.mjs", CHECK, wdState({ status: "PROCESSING" }), dir);
+  assert.deepEqual(again.out.updates, r.out.updates);
+  assertReadOnly(r);
+});
+
+test("withdraw --check: bridge COMPLETED finishes stage 1 with what landed", () => {
+  const { dir } = filed("STATE_CONFIRMED", { status: "PROCESSING", baseWords: [1_000_000] });
+  const baseHash = `0x${"cd".repeat(32)}`;
+  const rows = [{ fromAmountBaseUnit: "10000000", toChainId: "8453", status: "COMPLETED", createdTimeMs: Date.now(), txHash: baseHash }];
+  const r = run("withdraw.mjs", CHECK, wdState({ rows, baseWords: [10_900_000] }), dir);
+  assert.equal(r.code, 0, r.stdout);
+  assert.equal(r.out.final, true);
+  assert.deepEqual(r.out.updates[0], { stage: { index: 0, state: "done" } });
+  assert.deepEqual(r.out.updates[1], { stage: { index: 1, state: "done", tx: { hash: baseHash, chainId: 8453 } }, received: { amount: "9.9", symbol: "USDC" } });
+  assertReadOnly(r);
+});
+
+test("withdraw --check: USDC landing on Base finishes stage 1 even before the bridge row shows", () => {
+  const { dir } = filed("STATE_CONFIRMED", { status: "PROCESSING", baseWords: [1_000_000] });
+  const r = run("withdraw.mjs", CHECK, wdState({ baseWords: [10_900_000] }), dir);
+  assert.equal(r.out.final, true);
+  assert.equal(r.out.updates[1].stage.state, "done");
+  assert.deepEqual(r.out.updates[1].received, { amount: "9.9", symbol: "USDC" });
+  assertReadOnly(r);
+});
+
+test("withdraw --check: bridge FAILED fails stage 1 with the money in transit", () => {
+  const { dir } = filed("STATE_CONFIRMED", { status: "PROCESSING" });
+  const r = run("withdraw.mjs", CHECK, wdState({ status: "FAILED" }), dir);
+  assert.equal(r.code, 0, r.stdout);
+  assert.equal(r.out.final, true);
+  assert.deepEqual(r.out.updates[0], { stage: { index: 0, state: "done" } });
+  const u = r.out.updates[1];
+  assert.deepEqual(u.stage, { index: 1, state: "failed" });
+  assert.equal(u.failure.moneyAt, "inTransit");
+  assert.equal(u.failure.reasonCode, "bridgeFailed");
+  assert.deepEqual(u.failure.amount, { amount: "10", symbol: "USDC" });
+  assert.ok(u.failure.reason.includes(pm.BRIDGE_SUPPORT));
+  assertReadOnly(r);
+});
+
+test("withdraw --check: a batch the relayer failed leaves the cash on Polymarket", () => {
+  const { dir, first } = filed("STATE_FAILED");
+  assert.equal(first.out.ok, false);
+  const r = run("withdraw.mjs", CHECK, wdState({ relayerState: "STATE_FAILED" }), dir);
+  assert.equal(r.code, 0, r.stdout);
+  assert.equal(r.out.final, true);
+  assert.equal(r.out.updates.length, 1);
+  assert.deepEqual(r.out.updates[0].stage, { index: 0, state: "failed" });
+  assert.equal(r.out.updates[0].failure.moneyAt, "source");
+  assert.equal(r.out.updates[0].failure.moneyAtLabel, "Polymarket");
+  assertReadOnly(r);
+});
+
+test("withdraw --check: unreadable exits non-zero, except the last run prints what is known and never invents a failure", () => {
+  const empty = mkdtempSync(join(tmpdir(), "pm-wd-"));
+  const none = run("withdraw.mjs", CHECK, wdState(), empty);
+  assert.notEqual(none.code, 0);
+  const last = run("withdraw.mjs", CHECK, wdState(), mkdtempSync(join(tmpdir(), "pm-wd-")), { BEVO_ACTIVITY_LAST: "1" });
+  assert.equal(last.code, 0, last.stdout);
+  assert.deepEqual(last.out, { ok: true, updates: [], expectBy: null, final: false });
+  const { dir } = filed("STATE_NEW");
+  const down = wdState({ relayerState: "STATE_NEW" });
+  down.routes = down.routes.filter((r) => !r.path.startsWith("/v1/account/transactions/tx-1"));
+  const miss = run("withdraw.mjs", CHECK, down, dir);
+  assert.notEqual(miss.code, 0);
+  const missLast = run("withdraw.mjs", CHECK, down, dir, { BEVO_ACTIVITY_LAST: "1" });
+  assert.equal(missLast.code, 0, missLast.stdout);
+  assert.equal(missLast.out.final, false);
+  assertReadOnly(miss);
+  assertReadOnly(missLast);
+});
+
+test("withdraw live activity: a submit_unknown record (no relayer id) starts no card and changes nothing", () => {
+  const fake = fakeActivity(ENABLED);
+  const dir = mkdtempSync(join(tmpdir(), "pm-wd-"));
+  run("withdraw.mjs", WD, wdState({ signMode: "card" }), dir);
+  const file = readdirSync(dir, { recursive: true }).map(String).find((f) => f.endsWith("e2e-wd-1_withdraw.json"));
+  assert.ok(file, "cached batch not found");
+  const path = join(dir, file);
+  const rec = JSON.parse(readFileSync(path, "utf8"));
+  writeFileSync(path, JSON.stringify({ ...rec, signature: "0x", state: "submitted", txId: null, submittedAt: Date.now() }));
+  const r = run("withdraw.mjs", WD, wdState({ status: "PROCESSING" }), dir, withPath(fake));
+  assert.equal(r.out.status, "in_progress", JSON.stringify(r.out));
+  assert.equal(r.out.data.liveActivity, undefined);
+  assert.throws(() => fake.argv());
 });

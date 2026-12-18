@@ -46,7 +46,7 @@ export async function recoverBatchSigner(td, signature) {
   return recoverTypedDataAddress({ ...signableBatch(td), signature });
 }
 
-function lastJsonObject(text) {
+export function lastJsonObject(text) {
   const s = String(text ?? "");
   for (let i = s.lastIndexOf("{"); i >= 0; i = s.lastIndexOf("{", i - 1)) {
     try {

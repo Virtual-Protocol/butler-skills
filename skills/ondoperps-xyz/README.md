@@ -126,7 +126,7 @@ set that duty to sign by itself.
 
 | Flow | Sent by | Normally takes | How the skill knows it landed |
 | --- | --- | --- | --- |
-| Deposit, chat (USDC on Ethereum to the account's deposit address) | `ondo.py ready`: `acp trade --token-in usdc ... --recipient <deposit address>`, then `wait-deposit`; a chat sends it, a duty's own run never does | minutes, once the network confirms | Ondo's `deposits` list marks a row of about the amount `confirmed`; an `in` move with the `acp trade` id when known |
+| Deposit, chat (USDC on Ethereum to the account's deposit address) | `ondo.py ready`: `acp trade --token-in usdc ... --recipient <deposit address>`, then `wait-deposit`; a chat sends it, a duty's own run never does. A chat deposit through `deposit.py` that starts a live card skips `wait-deposit`, so it writes no record | minutes, once the network confirms | Ondo's `deposits` list marks a row of about the amount `confirmed`; an `in` move with the `acp trade` id when known |
 | Deposit, duty wallet (the wallet's own USDC on Ethereum to the deposit address) | `ondo.py ready --deposit`: `bevo-wallet withdraw --token usdc --to <deposit address>`, run by a duty's own run (`ondo-trade`, `ondo-delta-neutral`) | minutes, once the network confirms | Ondo's `deposits` list marks a row of about the amount `confirmed`; an `in` move with the wallet's USDC on Ethereum before the send |
 | Bridge, duty wallet (USDC from Base to the wallet's own address on Ethereum, ahead of the deposit) | `ondo.py ready --deposit`: `acp trade --chain-in 8453 --chain-out 1 --wallet <id>`, run by a duty's own run | minutes | the same key's `bevo.settled` answer (`_ledger_fate`) and the wallet's USDC on Ethereum; no Ondo row exists for it |
 | Withdrawal (`withdraw`, to the wallet on Ethereum) | `ondo.py withdraw` (`/v1/withdraw`) after the owner's confirm in chat; `venue.py withdraw` for a duty's teardown, which signs hands-free | minutes | Ondo's withdrawal status for the id it was filed under (`complete`); an `out` move with the wallet's USDC on Ethereum read just before the send |
@@ -154,6 +154,16 @@ no `maxFeeUsd`, since Ondo's fee comes on top and the whole amount lands. An `in
 for a duty wallet's own send. `depositTo` is the deposit address `deposit-plan` handed out
 (`~/.ondo-perps/deposit-to.json`). `holdUntil` is always null: Ondo publishes no date until which cash
 is held.
+
+**Live activity.** On a Butler with the live-activity helper and the server flag on, a chat deposit
+and a chat withdrawal each show one live card that follows the money until it lands. `deposit.py`
+starts it right after `acp trade` files the deposit card (two stages: the bridge to Ethereum, moved
+from the card's own state, then Ondo's credit) and prints one more JSON line, `liveActivity` and
+`next`; with that line the watcher is the one waiter, so `wait-deposit` is not run. `confirm` starts
+the withdrawal's card (one stage, Ondo paying out on Ethereum) only once `/v1/withdraw` took it. Each
+tick the watcher runs `deposit-check` or `withdraw-check`: one read on the kept API key, never a
+sign-in or a card (only if Ondo says the key is gone and the session is live, it makes and saves one new key first, deleting no other). With no helper, a failing helper, the flag off, or in a duty,
+nothing changes.
 
 **A withdrawal is never sent twice.** `withdraw` refuses a new key while another withdrawal card for
 the wallet is still waiting (that one is finished with its own `confirm`, or lapses in 30 minutes), and,

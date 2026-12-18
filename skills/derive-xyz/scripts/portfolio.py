@@ -6,7 +6,9 @@ it never signs with the wallet and never writes the vault.
 
 Derive says keylessly whether a wallet has an account (`not_used` when it has none). It shows
 the account itself only to a key the wallet registered, so the read goes under the trading key
-derive.py keeps in the vault for that wallet; an account with no key there is `NO_CREDENTIAL`.
+derive.py keeps in the vault for that wallet. An account with no key there (a first deposit opened it
+before `setup`) is read keylessly instead: every collateral and position at Derive's own worth, with
+`orders` null because Derive shows resting orders only to a key.
 
 A done report also carries `notices`, the events the owner should hear of (an option settling
 within a day, one that settled; each with `placedFrom` when the skill recorded where it was placed
@@ -486,6 +488,8 @@ def _read(address):
         import venue
         moving = venue.moving_now(address, True, deadline=started + READ_BUDGET_SECONDS)
         body = account.read_derive(address, ids, universes=False)
+        if body.get("action") == "setup":
+            body = account.read_derive_public(address, ids)
         checked_at = time.time()
     except derive.DeriveError as exc:
         text = str(exc)
@@ -499,9 +503,6 @@ def _read(address):
         raise Failure("NO_CREDENTIAL", str(exc)[:200])
     except rail.Unreadable as exc:
         raise Failure("VENUE_DOWN", str(exc)[:200])
-    if body.get("action") == "setup":
-        raise Failure("NO_CREDENTIAL", "Derive holds an account for this wallet, but this butler has no trading "
-                                       "key for it; `derive.py setup` registers one")
     view = body.get("account") or {}
     if not view.get("exists"):
         return _without_account(address, started)
@@ -510,7 +511,10 @@ def _read(address):
     settlements, spots = venue_inputs(address, view, now, preview)
     notices, awake = notices_of(view, settlements, spots, now, preview,
                                 lambda subject: rail.placed_from_of(address, subject))
-    out = {"ok": True, "status": "done", "data": to_portfolio(address, view), "notices": notices,
+    data = to_portfolio(address, view)
+    if body.get("keyless"):
+        data["orders"] = None
+    out = {"ok": True, "status": "done", "data": data, "notices": notices,
            "awakeUntil": awake, "checkedAt": venue._iso(checked_at)}
     try:
         out["closeOut"] = venue.close_out(address, view, deadline=started + READ_BUDGET_SECONDS, moving=moving)

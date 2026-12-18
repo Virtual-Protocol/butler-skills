@@ -7,6 +7,7 @@ import pathlib
 import subprocess
 import sys
 import tempfile
+import time
 import types
 import unittest
 import urllib.error
@@ -1463,3 +1464,323 @@ class OldAccountOwnerSigned(Harness):
         with mock.patch.object(venue, "subprocess", fake), self.assertRaises(venue.Refused):
             venue.owner_login(self.WALLET)
         self.assertEqual(world.filed, [])
+
+
+
+ACTIVITY_NEXT = "Then call follow_up with onExit pid 4242 so you come back when the live card ends."
+STARTED = {"ok": True, "enabled": True, "activityId": "act-1", "ref": "derive:k",
+           "watch": {"pid": 4242, "log": "/tmp/act.log", "next": ACTIVITY_NEXT}}
+TX = "0x" + "ab" * 32
+SINCE = 1765000000
+
+
+class Helper:
+    """`bevo-activity` as the skill sees it: found on PATH, its answer, every call it got."""
+
+    def __init__(self, answer=None, code=0, raises=None, found=True):
+        self.answer = STARTED if answer is None else answer
+        self.code, self.raises, self.found, self.calls = code, raises, found, []
+
+    def run(self, argv, **kw):
+        self.calls.append(list(argv))
+        if self.raises:
+            raise self.raises
+        out = self.answer if isinstance(self.answer, str) else json.dumps(self.answer, indent=2)
+        return subprocess.CompletedProcess(argv, self.code, stdout=out, stderr="")
+
+    def install(self, test):
+        fake = types.SimpleNamespace(run=self.run, DEVNULL=subprocess.DEVNULL, TimeoutExpired=subprocess.TimeoutExpired,
+                                     SubprocessError=subprocess.SubprocessError)
+        which = lambda name, *a, **k: "/opt/bin/bevo-activity" if name == "bevo-activity" and self.found else None
+        env = {k: v for k, v in os.environ.items() if k not in ("BEVO_SERVICE_ID", "BEVO_SKILL_DATA_DIR")}
+        for p in (mock.patch.object(derive, "subprocess", fake), mock.patch.object(derive.shutil, "which", which),
+                  mock.patch.dict(os.environ, env, clear=True)):
+            p.start()
+            test.addCleanup(p.stop)
+        return self
+
+
+def flag_of(argv, name):
+    return argv[argv.index(name) + 1]
+
+
+class WithdrawLiveActivity(Harness):
+    ARGS = ["withdraw", "--amount", "25", "--idempotency-key", "k:wd"]
+
+    def withdraw(self, world):
+        self.run_cli(world, *self.ARGS)
+        world.sign(world.card("sign-message"))
+        world.sign(world.card("sign-typed-data"))
+        return self.run_cli(world, *self.ARGS)
+
+    def test_the_card_starts_only_once_derive_took_the_withdrawal(self):
+        helper = Helper().install(self)
+        world = World(subs=[sub(7, 1, 100)])
+        code, out, _ = self.run_cli(world, *self.ARGS)
+        self.assertEqual(out["waiting_for"], "signature")
+        world.sign(world.card("sign-message"))
+        code, out, _ = self.run_cli(world, *self.ARGS)
+        self.assertEqual(out["waiting_for"], "signature")
+        self.assertEqual(helper.calls, [])
+        world.sign(world.card("sign-typed-data"))
+        code, out, err = self.run_cli(world, *self.ARGS)
+        self.assertEqual(code, 0, err)
+        self.assertEqual(len(world.calls("private/withdraw")), 1)
+        [argv] = helper.calls
+        self.assertEqual(argv[:4], ["/opt/bin/bevo-activity", "start", "--ref", "derive:k:wd"])
+        spec = json.loads(flag_of(argv, "--spec"))
+        self.assertEqual(spec["title"], {"key": "withdraw", "venue": "Derive"})
+        self.assertEqual(spec["stages"], [{"key": "withdraw", "venue": "Derive"}])
+        self.assertEqual((spec["expectMinutes"], spec["amount"]), (10, {"amount": "25", "symbol": "USDC"}))
+        action_key = flag_of(world.card("sign-typed-data"), "--idempotency-key")
+        self.assertEqual((flag_of(argv, "--approval-key"), flag_of(argv, "--route")), (action_key, "execute"))
+        self.assertNotIn("--card-stage", argv)
+        self.assertEqual((flag_of(argv, "--sync-venue"), flag_of(argv, "--sync-wallet")),
+                         ("derive-xyz", derive.rail.checksummed(OWNER)))
+        check = argv[argv.index("--") + 1:]
+        [rec] = derive.transit._read()["records"][OWNER.lower()]
+        self.assertEqual(check[1:3], [os.path.abspath(derive.__file__), "withdraw-check"])
+        self.assertEqual((flag_of(check, "--wallet"), flag_of(check, "--record"), flag_of(check, "--amount")),
+                         (OWNER, rec["id"], "25"))
+        self.assertEqual(out["liveActivity"], {"activityId": "act-1"})
+        self.assertTrue(out["next"].endswith(ACTIVITY_NEXT))
+        code, again, _ = self.run_cli(world, *self.ARGS)
+        self.assertTrue(again["already_done"])
+        self.assertEqual(again["liveActivity"], {"activityId": "act-1"})
+        self.assertEqual(len(helper.calls), 1)
+
+    def unchanged(self, *helpers):
+        for n, helper in enumerate(helpers):
+            with self.subTest(n=n):
+                helper.install(self)
+                world = World(subs=[sub(7, 1, 100)])
+                args = ["withdraw", "--amount", "25", "--idempotency-key", "k:wd%d" % n]
+                self.run_cli(world, *args)
+                world.sign(world.card("sign-message"))
+                world.sign(world.card("sign-typed-data"))
+                code, out, err = self.run_cli(world, *args, preview=False)
+                self.assertEqual(code, 0, err)
+                self.assertEqual(out["withdrawn_usdc"], "25")
+                self.assertNotIn("liveActivity", out)
+                self.assertNotIn("next", out)
+                self.assertEqual(len(world.calls("private/withdraw")), 1)
+                derive.transit._update(lambda d: d["records"].clear())
+
+    def test_a_missing_helper_or_the_flag_off_changes_nothing(self):
+        self.unchanged(Helper(found=False), Helper(answer={"ok": True, "enabled": False}),
+                       Helper(answer={"ok": True, "enabled": False, "duty": True}))
+
+    def test_a_failing_helper_changes_nothing(self):
+        self.unchanged(Helper(code=1), Helper(answer="not json"),
+                       Helper(raises=subprocess.TimeoutExpired("bevo-activity", 20)), Helper(raises=OSError("gone")))
+
+    def test_a_withdrawal_derive_refused_starts_no_card(self):
+        helper = Helper().install(self)
+        world = World(subs=[sub(7, 1, 100)])
+        world.d_private_withdraw = lambda p: {"error": {"code": 11000, "message": "Insufficient balance"}}
+        code, _, err = self.withdraw(world)
+        self.assertNotEqual(code, 0, err)
+        self.assertEqual(helper.calls, [])
+
+    def test_a_duty_starts_no_card(self):
+        helper = Helper().install(self)
+        for case in ("IN_DUTY", "AUTO_EXECUTE", "BEVO_SERVICE_ID"):
+            with self.subTest(case=case):
+                patch = mock.patch.dict(os.environ, {case: "duty-1"}) if case == "BEVO_SERVICE_ID" else \
+                    mock.patch.object(venue, case, True)
+                with patch:
+                    self.assertIsNone(derive.live_activity("derive:k", {}, [], ["true"], 60))
+        self.assertEqual(helper.calls, [])
+
+
+class LiveCheck(unittest.TestCase):
+    def setUp(self):
+        self.tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(self.tmp.cleanup)
+        env = {k: v for k, v in os.environ.items()
+               if k not in ("BEVO_ACTIVITY_CARD", "BEVO_ACTIVITY_LAST", "BEVO_SKILL_DATA_DIR")}
+        for p in (mock.patch.dict(os.environ, env, clear=True), mock.patch.object(venue, "STATE_DIR", self.tmp.name)):
+            p.start()
+            self.addCleanup(p.stop)
+
+    def check(self, *argv, card=None, last=False):
+        env = {"BEVO_ACTIVITY_CARD": json.dumps(card or {})}
+        if last:
+            env["BEVO_ACTIVITY_LAST"] = "1"
+        out, err = io.StringIO(), io.StringIO()
+        with mock.patch.dict(os.environ, env), contextlib.redirect_stdout(out), contextlib.redirect_stderr(err):
+            code = derive.main(list(argv))
+        return code, (json.loads(out.getvalue()) if out.getvalue().strip() else None), err.getvalue()
+
+
+def dep_row(status="pending", usd=24.9, at=SINCE + 60, **extra):
+    return {"asset": derive.transit.DEPOSIT_USDC, "amount": str(int(round(usd * 1e6))), "timestamp": at * 1000,
+            "status": status, "tx_hash": TX, "action_id": 5, **extra}
+
+
+class DepositCheck(LiveCheck):
+    ARGV = ["deposit-check", "--wallet", OWNER, "--amount", "25", "--since", str(SINCE)]
+
+    def deposit(self, rows, card, applied=None, last=False):
+        reads = []
+
+        def pending(address, deadline, now):
+            reads.append(address)
+            if isinstance(rows, Exception):
+                raise rows
+            return rows
+        with mock.patch.object(derive.transit, "_pending_deposits", pending), \
+                mock.patch.object(derive.transit, "_applied_actions", lambda *a: applied or {}):
+            code, out, err = self.check(*self.ARGV, card=card, last=last)
+        return code, out, err, reads
+
+    def test_each_row_of_the_state_table(self):
+        signed, confirmed, failed = ({"approvalStatus": s, "state": "manual"} for s in ("signed", "confirmed", "failed"))
+        stage = lambda i, state, tx=None: {"stage": {"index": i, "state": state, **({"tx": tx} if tx else {})}}
+        eth_tx = {"hash": TX, "chainId": 1}
+        amount = {"amount": "25", "symbol": "USDC"}
+        parked = lambda why: [stage(0, "done"), {**stage(1, "failed"), "failure": {
+            "moneyAt": "parked", "moneyAtLabel": "Derive", "amount": amount, "reasonCode": "belowMinimum",
+            "reason": why}}]
+        table = [
+            ("card waits", [], {"approvalStatus": "pending"}, None, [], False),
+            ("card turned down", [], {"approvalStatus": "rejected"}, None, [], True),
+            ("bridge running", [], signed, None, [], False),
+            ("bridge failed", [], failed, None,
+             [{**stage(0, "failed"), "failure": {"moneyAt": "inTransit", "moneyAtLabel": "Bridge to Ethereum",
+                                                 "amount": amount, "reasonCode": "bridgeFailed"}}], True),
+            ("bridged, not listed yet", [], confirmed, None, [stage(0, "done"), stage(1, "active")], False),
+            ("listed pending", [dep_row("pending")], signed, None,
+             [stage(0, "done"), stage(1, "waiting", eth_tx)], False),
+            ("derive bridging", [dep_row("bridging")], confirmed, None,
+             [stage(0, "done"), stage(1, "waiting", eth_tx)], False),
+            ("confirmed, not applied", [dep_row("confirmed")], confirmed, {5: {"status": "pending", "at": None}},
+             [stage(0, "done"), stage(1, "waiting", eth_tx)], False),
+            ("credited", [dep_row("confirmed")], confirmed, {5: {"status": "applied", "at": SINCE + 200}},
+             [stage(0, "done"), {**stage(1, "done", eth_tx), "received": {"amount": "24.9", "symbol": "USDC"}}],
+             True),
+            ("reverted", [dep_row("reverted")], confirmed, None,
+             [stage(0, "done"), {**stage(1, "failed"), "failure": {
+                 "moneyAt": "inTransit", "moneyAtLabel": "Derive", "amount": amount, "reasonCode": "depositFailed",
+                 "reason": "Derive lists this deposit as reverted"}}], True),
+            ("under the minimum", [dep_row("below_min")], confirmed, None,
+             parked(derive.transit.UNDER_MINIMUM_TITLE), True),
+            ("kept by derive", [dep_row("confirmed", below_min_deposit=True)], confirmed, None,
+             parked(derive.transit.FORFEITED_TITLE), True),
+        ]
+        for name, rows, card, applied, updates, final in table:
+            with self.subTest(name):
+                code, out, err, _ = self.deposit(rows, card, applied)
+                self.assertEqual(code, 0, err)
+                self.assertEqual(out["updates"], updates)
+                self.assertIs(out["final"], final)
+        _, out, _, _ = self.deposit([dep_row("pending")], signed)
+        self.assertEqual(out["expectBy"], derive._iso(SINCE + 60 + derive.DEPOSIT_CREDIT_SEC))
+
+    def test_derive_is_not_read_before_the_card_moves_money(self):
+        for card in ({}, {"approvalStatus": "pending"}, {"approvalStatus": "expired"}):
+            _, _, _, reads = self.deposit([dep_row()], card)
+            self.assertEqual(reads, [])
+
+    def test_only_this_deposit_is_followed(self):
+        confirmed = {"approvalStatus": "confirmed"}
+        earlier = dep_row("confirmed", at=SINCE - 600)
+        other = dep_row("confirmed", usd=100)
+        _, out, _, _ = self.deposit([earlier, other], confirmed, {5: {"status": "applied", "at": SINCE}})
+        self.assertEqual(out["updates"][1], {"stage": {"index": 1, "state": "active"}})
+        self.assertFalse(out["final"])
+
+    def test_an_unread_listing_is_never_a_failure(self):
+        signed = {"approvalStatus": "signed"}
+        code, out, err, _ = self.deposit(derive.transit.Failed("Derive answered get_pending_deposits without a result"),
+                                         signed)
+        self.assertEqual((code, out), (1, None))
+        self.assertIn("can't check Derive deposits", err)
+        code, out, _, _ = self.deposit([dep_row("mystery")], signed)
+        self.assertEqual((code, out), (1, None))
+        code, out, _, _ = self.deposit(derive.transit.Failed("down"), signed, last=True)
+        self.assertEqual((code, out), (0, {"updates": [], "final": False}))
+
+
+class WithdrawCheck(LiveCheck):
+    ARGV = ["withdraw-check", "--wallet", OWNER, "--record", "r1", "--amount", "25", "--operation-id", "op-1"]
+
+    def withdraw(self, items=None, history=None, receipt=None, last=False, unreadable=None):
+        def moving(address, now=None, account=True, deadline=None):
+            if isinstance(items, Exception):
+                raise items
+            return {"usd": 0.0, "items": items or [], "unreadable": unreadable}
+
+        def chain(method, params, deadline, now):
+            self.assertEqual(method, "eth_getTransactionReceipt")
+            if receipt is None:
+                raise derive.transit.Failed("could not read Ethereum")
+            return receipt
+
+        def hist(address):
+            if isinstance(history, Exception):
+                raise history
+            return history or []
+        with mock.patch.object(derive.transit, "withdrawals_in_transit", moving), \
+                mock.patch.object(derive.transit, "_chain", chain), mock.patch.object(derive.transit, "_history", hist):
+            return self.check(*self.ARGV, last=last)
+
+    def payout(self, usd):
+        pad = lambda a: "0x" + a[2:].lower().rjust(64, "0")
+        return {"status": "0x1", "logs": [{"address": derive.transit.USDC, "data": hex(int(round(usd * 1e6))),
+                                           "topics": [derive.transit.TRANSFER_TOPIC,
+                                                      pad(derive.transit.PAYOUT_ADDRESSES[0]), pad(OWNER)]}]}
+
+    def test_each_row_of_the_state_table(self):
+        mine = {"id": "r1", "amountUsd": 25.0, "at": SINCE, "operationId": "op-1"}
+        eth_tx = {"hash": TX, "chainId": 1}
+        failure = {"moneyAt": "inTransit", "moneyAtLabel": "Derive", "amount": {"amount": "25", "symbol": "USDC"},
+                   "reasonCode": "withdrawFailed",
+                   "reason": "Derive marked this withdrawal TxError; check the Derive account before withdrawing again"}
+        table = [
+            ("sent, no payout yet", dict(items=[mine]), [{"stage": {"index": 0, "state": "active"}}], False),
+            ("payout on its way", dict(items=[{**mine, "txHash": TX}]),
+             [{"stage": {"index": 0, "state": "waiting", "tx": eth_tx}}], False),
+            ("landed", dict(items=[{**mine, "txHash": TX, "deliveredAt": SINCE + 400}], receipt=self.payout(24.000014)),
+             [{"stage": {"index": 0, "state": "done", "tx": eth_tx},
+               "received": {"amount": "24.000014", "symbol": "USDC"}}], True),
+            ("landed, receipt unread", dict(items=[{**mine, "txHash": TX, "deliveredAt": SINCE + 400}]),
+             [{"stage": {"index": 0, "state": "done", "tx": eth_tx}}], True),
+            ("derive failed it", dict(items=[{**mine, "deriveStatus": "TxError"}]),
+             [{"stage": {"index": 0, "state": "failed"}, "failure": failure}], True),
+            ("off the ledger, derive settled it", dict(items=[], history=[
+                {"op": "op-1", "status": "Settled", "tx": TX, "amount": 25.0, "at": SINCE}],
+                receipt=self.payout(24.5)),
+             [{"stage": {"index": 0, "state": "done", "tx": eth_tx},
+               "received": {"amount": "24.5", "symbol": "USDC"}}], True),
+        ]
+        for name, kw, updates, final in table:
+            with self.subTest(name):
+                code, out, err = self.withdraw(**kw)
+                self.assertEqual(code, 0, err)
+                self.assertEqual((out["updates"], out["final"]), (updates, final))
+
+    def test_an_unread_withdrawal_is_never_a_failure(self):
+        cases = (dict(items=[], unreadable="Derive withdrawals are on their way and could not be checked (x; y)",
+                      history=derive.transit.Failed("history down")),
+                 dict(items=[], history=[]), dict(items=derive.transit.Failed("down")))
+        for n, kw in enumerate(cases):
+            with self.subTest(n=n):
+                code, out, err = self.withdraw(**kw)
+                self.assertEqual((code, out), (1, None), err)
+                code, out, _ = self.withdraw(last=True, **kw)
+                self.assertEqual((code, out), (0, {"updates": [], "final": False}))
+
+    def test_the_ledger_names_derives_failed_status(self):
+        rec = {"id": "r1", "amountUsd": 25.0, "maxFeeUsd": 1.0, "at": int(time.time()) - 60,
+               "operationId": "op-1", "block": 100, "scanned": None, "wallet": {"balance": 0, "at": 0}}
+        derive.transit._update(lambda d: d["records"].setdefault(OWNER.lower(), []).append(rec))
+
+        def no_chain(*a, **k):
+            raise derive.transit.Failed("could not read Ethereum")
+        rows = [{"op": "op-1", "status": "TxError", "tx": "", "amount": 25.0, "at": rec["at"]}]
+        with mock.patch.object(derive.transit, "_chain", no_chain), \
+                mock.patch.object(derive.transit, "_history", lambda address: rows):
+            got = derive.transit.withdrawals_in_transit(OWNER)
+        [item] = got["items"]
+        self.assertEqual((item["id"], item["deriveStatus"]), ("r1", "TxError"))

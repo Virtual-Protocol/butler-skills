@@ -244,8 +244,16 @@ Arbitrum in about 5 minutes. A live duty with its own wallet signs with no card.
 - `withdraw_pending`: `amountUsdc`, `feeUsdc`, `receiveUsdc`, `hlConfirmed` (the ledger
   already shows it), `arrivesInMinutes` (5), `destination`. The USDC is not on Arbitrum yet:
   run status.mjs until `arbitrum.usdc` shows it.
+- With the live-activity helper on the main wallet, `withdraw_pending` also carries `next` (ends in a
+  follow_up line: do it) and `liveActivity.activityId`.
 - `needs_perps`: `amountUsdc`, `receiveUsdc`, `gap`, `spotUsdcFree`, `perpsWithdrawable`.
 - `pending_owner_signature`: the card is waiting; `data.resume` finishes it.
+
+`withdraw.mjs --check --wallet <0x> --amount <usdc> --nonce <ms>` (`scripts/lib/activity.mjs`) is internal: the live-activity
+watcher runs it, never the model. It only reads (Hyperliquid's ledger for the nonce, then Arbitrum
+USDC transfers from Bridge2 to the wallet after the nonce): it never signs or sends. It prints ONE
+JSON object, `{"ok":true,"updates":[...],"final":bool}`, with the whole picture each time, and exits
+non-zero when it cannot read.
 - Errors: `AMOUNT_BELOW_MINIMUM`, `INSUFFICIENT_HL_BALANCE`, `NOTHING_TO_WITHDRAW`,
   `WITHDRAW_REFUSED` (`data.raw` is Hyperliquid's text; nothing was withdrawn),
   `WITHDRAW_ALREADY_SUBMITTED` (the nonce is already used: do not withdraw again),
