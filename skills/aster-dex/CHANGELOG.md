@@ -1,5 +1,12 @@
 # Changelog
 
+## 0.2.1
+
+- **A copy sets up in one run.** `copy-setup` goes from step to step (the key's approval, the move to
+  BNB Chain USDT, the deposit) and checks every 5 seconds for the swap to land and Aster to credit it,
+  starting no new step after 4 minutes. Before, each run did one step and the platform asked again a
+  minute later, so a copy took about a minute per step. A setup not done in one run resumes in the next.
+
 ## 0.2.0
 
 - Copy trading (`metadata.butler.copy`, `references/copy.md`).

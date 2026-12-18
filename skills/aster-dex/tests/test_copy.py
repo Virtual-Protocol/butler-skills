@@ -194,13 +194,52 @@ class SetupTest(CopyTest):
         self.assertNotIn("--wallet", trade)  # the platform refuses a copy that names one
         self.fund("0")
         self.bsc = D("39.876")
-        self.assertEqual(self.setup_once()["stage"], "depositing")
+        # The swap landed: the same run sends the USDT and waits for Aster's credit.
         self.assertEqual(self.setup_once()["stage"], "crediting")
         self.fake.cash("39.87")
         self.assertEqual(self.setup_once(), {"ok": True, "ready": True})
         self.fake.cash("0")
         self.assertEqual(self.setup_once(), {"ok": True, "ready": True})
         self.assertEqual((len(self.butler.trades), len(self.butler.sends)), (1, 1))
+
+    def test_one_run_sets_up_whole_when_the_swap_and_the_credit_land_within_it(self):
+        start = self.clock.time()
+        real_ready = self.a.ready
+
+        def landing(owner, need, deposit, key):
+            if self.butler.trades and self.clock.time() - start >= 40:
+                self.fund("0")
+                self.bsc = D("39.876")
+            if self.butler.sends and self.clock.time() - start >= 90:
+                self.fake.cash("39.87")
+            return real_ready(owner, need, deposit, key)
+        self.a.ready = landing
+        self.assertEqual(self.setup_once(), {"ok": True, "ready": True})
+        self.assertEqual((len(self.butler.trades), len(self.butler.sends)), (1, 1))
+        self.assertLess(self.clock.time() - start, copytrade.SETUP_RUN_S)
+
+    def test_a_run_starts_no_step_past_its_time_and_the_next_run_resumes(self):
+        calls = []
+        real_ready = self.a.ready
+
+        def counted(owner, need, deposit, key):
+            calls.append(self.clock.time())
+            return real_ready(owner, need, deposit, key)
+        self.a.ready = counted
+        start = self.clock.time()
+        self.assertEqual(self.setup_once()["stage"], "bridging")
+        self.assertLessEqual(calls[-1] - start, copytrade.SETUP_RUN_S)
+        self.assertGreater(len(calls), 2)
+        self.fund("0")
+        self.bsc = D("39.876")
+        self.assertEqual(self.setup_once()["stage"], "crediting")
+        self.assertEqual((len(self.butler.trades), len(self.butler.sends)), (1, 1))
+
+    def test_an_answer_that_is_no_step_under_way_ends_the_run_at_once(self):
+        self.butler.trade_answer = lambda argv: {"status": "refused", "error": "no route"}
+        start = self.clock.time()
+        self.assertNotIn("fatal", self.setup_once())
+        self.assertLess(self.clock.time() - start, copytrade.SETUP_POLL_S)
 
     def test_a_budget_is_the_most_that_leaves_the_wallet_and_is_kept(self):
         self.setup_once("--usd", "15")
@@ -220,13 +259,13 @@ class SetupTest(CopyTest):
         # What it held before the move is not the move landing.
         self.assertEqual((self.setup_once()["stage"], self.butler.sends), ("bridging", []))
         self.bsc = D("39.9")
-        self.assertEqual(self.setup_once()["stage"], "depositing")
+        self.assertEqual(self.setup_once()["stage"], "crediting")
         self.assertEqual((self.sent_usdt(), len(self.butler.trades)), ([39.9], 1))
 
     def test_a_top_up_too_small_to_swap_is_left_and_the_usdt_goes_in(self):
         self.fund("2")
         self.bsc = D("12")
-        self.assertEqual(self.setup_once()["stage"], "depositing")
+        self.assertEqual(self.setup_once()["stage"], "crediting")
         self.assertEqual((self.sent_usdt(), self.butler.trades), ([12.0], []))
 
     def test_below_the_minimum_is_fatal_at_once_for_a_budget_and_later_for_a_wallet(self):

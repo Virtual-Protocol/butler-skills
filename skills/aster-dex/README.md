@@ -6,7 +6,7 @@ closing and withdrawing. **Futures only: Aster spot is not supported.** This REA
 people maintaining the repo. A butler receives `SKILL.md`, `references/**/*.md`, `scripts/**/*.py`
 and `scripts/**/*.mjs`.
 
-- **Version:** 0.2.0 (`SKILL.md`). What changed: `CHANGELOG.md`.
+- **Version:** 0.2.1 (`SKILL.md`). What changed: `CHANGELOG.md`.
 - **Registry name:** `aster-dex`.
 
 ## Where things live

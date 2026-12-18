@@ -42,6 +42,13 @@ FUNDING_WAIT_S = 30 * 60
 # Just after an exit emptied the account, what lands in the wallet is its withdrawal on its way home.
 EXIT_HOLD_S = 600
 DEPOSIT_TRIES = 3
+# One copy-setup run goes on from step to step and waits out the swap and Aster's credit, starting no new
+# step after this long: one step can take 300 s (a swap or a send), and the copy program kills a setup
+# at 600 s. What is not done by then resumes on the next run under the same key.
+SETUP_RUN_S = 240
+SETUP_POLL_S = 5
+# What `aster.ready` answers while a step is under way; any other answer ends the run.
+SETUP_UNDER_WAY = ("waiting_funds", "bridging", "depositing", "crediting")
 # An open fills within this much of the leader's price and of Aster's mid price, whichever guards more.
 OPEN_BAND = Decimal("0.01")
 # A close fills within this much of the mid price, wider for each time the server sends a missed close again.
@@ -155,9 +162,10 @@ SETTING_UP = {"ready": False, "reason": "setting_up"}
 
 
 def copy_setup(key, usd):
-    """The copy's trading key approved and its funding deposited, one step per run, resumed under the
-    same key. `--usd` caps what moves; the key keeps the budget of its first run. Ready once Aster
-    credits the deposit, and ready from then on."""
+    """The copy's trading key approved and its funding deposited, in one run where it can be: each step
+    follows the last, and a swap or a deposit on its way is checked every few seconds for up to
+    SETUP_RUN_S. A later run resumes under the same key. `--usd` caps what moves; the key keeps the
+    budget of its first run. Ready once Aster credits the deposit, and ready from then on."""
     if not KEY_RE.match(key or ""):
         raise Refused("--idempotency-key: 1 to 128 letters, digits, `:`, `_`, `.` or `-`")
     budget = None if usd is None else cents(aster._positive(usd, "--usd")) if D(usd) > 0 else Decimal(0)
@@ -195,8 +203,13 @@ def copy_setup(key, usd):
             return SETTING_UP if waiting else {"ready": False, "fatal": "below_minimum"}
         d["amount"] = str(amount)
         st.save()
-    got = aster.ready(owner, str(READY_FREE_USD), d["amount"], key)
-    status = got.get("status")
+    started = time.time()
+    while True:
+        got = aster.ready(owner, str(READY_FREE_USD), d["amount"], key)
+        status = got.get("status")
+        if status not in SETUP_UNDER_WAY or time.time() + SETUP_POLL_S - started > SETUP_RUN_S:
+            break
+        time.sleep(SETUP_POLL_S)
     if status == "ready":
         d["ready"] = time.time()
         st.save()
