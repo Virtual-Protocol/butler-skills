@@ -2,6 +2,10 @@
 
 ## 0.6.0
 
+- **A copy sets up in one run.** `copy-setup` goes from step to step (the sign-in, the withdrawal address,
+  the bridge to Ethereum, the send to Ondo) and checks every 5 seconds for the bridge to land and Ondo to
+  credit it, starting no new step after 4 minutes. Before, each run did one step and the platform asked
+  again a minute later. A setup not done in one run resumes in the next.
 - **A chat deposit and a chat withdrawal each show as a live activity.** `deposit.py` starts one live card
   right after `acp trade` files the deposit card (the bridge to Ethereum, then Ondo's credit) and prints one
   more JSON line with `liveActivity.activityId` and `next`. `confirm` starts one for a withdrawal only once

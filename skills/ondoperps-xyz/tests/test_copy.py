@@ -68,6 +68,12 @@ class CopyTest(unittest.TestCase):
         sleep = ondo.time.sleep
         self.addCleanup(lambda: setattr(ondo.time, "sleep", sleep))
         ondo.time.sleep = lambda s: None
+        # copy-setup's own clock: every second it pauses passes at once.
+        self.slept = 0.0
+        saved_clock = (copytrade.clock, copytrade.pause)
+        self.addCleanup(lambda: setattr(copytrade, "clock", saved_clock[0]) or setattr(copytrade, "pause", saved_clock[1]))
+        copytrade.clock = lambda: time.monotonic() + self.slept
+        copytrade.pause = lambda seconds: setattr(self, "slept", self.slept + seconds)
         for name in ("LOGIN_PENDING_FILE", "ADDRESS_PENDING_FILE", "MARKETS_FILE", "LOCK_FILE", "RATE_FILE",
                      "WITHDRAWALS_FILE", "TRANSIT_FILE", "DEPOSIT_TO_FILE"):
             setattr(ondo, name, os.path.join(self.tmp.name, os.path.basename(getattr(ondo, name))))
@@ -228,6 +234,51 @@ class SetupTest(CopyTest):
         self.assertEqual((len(self.butler.trades), len(self.butler.sends)), (1, 1))  # never twice
         self.margin(0)
         self.assertEqual(self.setup(), {"ready": True})  # ready stays ready: the money is in positions
+
+    def watch_ready(self, before_each):
+        """ondo.ready as is, with `before_each()` run first on every call copy-setup makes."""
+        real = ondo.ready
+        self.addCleanup(lambda: setattr(ondo, "ready", real))
+
+        def ready(*args, **kw):
+            before_each()
+            return real(*args, **kw)
+        ondo.ready = ready
+
+    def test_one_run_sets_up_whole_when_the_bridge_and_the_credit_land_within_it(self):
+        self.wallet(base="50")
+        self.margin(0)
+
+        def landing():
+            if self.butler.trades and self.slept >= 40 and not self.butler.sends:
+                self.wallet(base="0", eth="49.5")
+            if self.butler.sends and self.slept >= 90:
+                self.margin("49.4")
+        self.watch_ready(landing)
+        self.assertEqual(self.setup(), {"ready": True})
+        self.assertEqual((len(self.butler.trades), len(self.butler.sends)), (1, 1))
+        self.assertGreater(self.slept, 0)
+        self.assertLess(self.slept, copytrade.SETUP_RUN_S)
+
+    def test_a_run_starts_no_step_past_its_time_and_the_next_run_resumes(self):
+        self.wallet(base="50")
+        self.margin(0)
+        calls = []
+        self.watch_ready(lambda: calls.append(self.slept))
+        self.assertEqual(self.setup()["stage"], "bridging")
+        self.assertLessEqual(calls[-1], copytrade.SETUP_RUN_S)
+        self.assertGreater(len(calls), 2)
+        self.wallet(base="0", eth="49.5")
+        self.assertEqual(self.setup()["stage"], "crediting")
+        self.assertEqual((len(self.butler.trades), len(self.butler.sends)), (1, 1))
+
+    def test_an_answer_that_is_no_step_under_way_ends_the_run_at_once(self):
+        self.wallet(base="50")
+        self.margin(0)
+        self.butler.trade_answer = lambda argv: {"status": "refused", "error": "no route"}
+        got = self.setup()
+        self.assertEqual(got["stage"], "deposit_failed")
+        self.assertEqual(self.slept, 0)
 
     def test_usd_caps_what_moves_and_the_key_keeps_its_first_budget(self):
         self.wallet(base="80")
