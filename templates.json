@@ -10,11 +10,6 @@
       "path": "templates/dca"
     },
     {
-      "name": "earn-account",
-      "path": "skills/stable-earn/templates/earn-account",
-      "forceUpdate": true
-    },
-    {
       "name": "index-rebalance",
       "path": "templates/index-rebalance"
     },
