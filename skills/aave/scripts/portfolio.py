@@ -65,7 +65,7 @@ def to_portfolio(wallet, pos, as_of=None):
     as_of = as_of or time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime())
     if not value:
         return {"wallet": wallet, "asOf": as_of, "currency": "USD", "valueUsd": 0.0, "availableUsd": None,
-                "chain": "Base", "positions": [], "orders": []}
+                "positions": [], "orders": []}
     apy = pos["apy_pct"]
     week = round(value * apy / 100 / 52, 2) if apy is not None else None
     earned = float(pos["earned"]) if pos["earned"] is not None else None
@@ -79,9 +79,10 @@ def to_portfolio(wallet, pos, as_of=None):
         details += [{"label": "APY (variable)", "value": "%s%%" % apy},
                     {"label": "About a week", "value": _money(week)}]
     # Hidden: which token on which chain, for whatever reads the row rather than for the owner.
+    # Per position, not the portfolio's `chain`: one Aave row can hold markets on several chains.
     lines += [_line("chain_id", "number", CHAIN_ID, show="none"), _line("token", "text", USDC_TOKEN, show="none")]
     return {"wallet": wallet, "asOf": as_of,
-            "currency": "USD", "valueUsd": value, "availableUsd": None, "chain": "Base",
+            "currency": "USD", "valueUsd": value, "availableUsd": None,
             "positions": [{"id": "aave-v3-base-usdc", "market": "USDC", "outcome": None, "side": "lent",
                            "size": float(pos["usdc"]), "unit": "USDC", "entryPrice": None, "markPrice": None,
                            "valueUsd": value, "pnlUsd": earned, "details": details, "lines": lines}],

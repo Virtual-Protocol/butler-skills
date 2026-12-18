@@ -30,9 +30,10 @@ def main(*argv):
 class ToPortfolio(unittest.TestCase):
     def test_one_lent_position_with_what_was_put_in_and_earned(self):
         out = portfolio.to_portfolio(WALLET, FULL, as_of="2026-12-14T00:00:00Z")
-        self.assertEqual({k: out[k] for k in ("wallet", "asOf", "currency", "valueUsd", "availableUsd", "chain", "orders")},
+        self.assertEqual({k: out[k] for k in ("wallet", "asOf", "currency", "valueUsd", "availableUsd", "orders")},
                          {"wallet": WALLET, "asOf": "2026-12-14T00:00:00Z", "currency": "USD", "valueUsd": 540.16,
-                          "availableUsd": None, "chain": "Base", "orders": []})
+                          "availableUsd": None, "orders": []})
+        self.assertNotIn("chain", out)
         (p,) = out["positions"]
         self.assertEqual((p["market"], p["side"], p["unit"], p["size"], p["valueUsd"], p["pnlUsd"]),
                          ("USDC", "lent", "USDC", 540.159971, 540.16, 1.55))

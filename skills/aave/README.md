@@ -86,8 +86,9 @@ cards in one run, the `ok` envelope, and what deleting the duty does to aUSDC in
 The row is one position, USDC lent, with `lines` (put in, earned, APY, about a week;
 each labelled in English, Korean and Chinese) and the same four as English `details` for
 apps that do not show `lines` yet. Two more lines, never shown (`show: "none"`), say which
-token it is: `chain_id` 8453 and `token`, USDC's contract on Base. The portfolio's `chain` is
-`Base`. A position has no field of its own for either, and the server drops unknown ones. `pnlUsd` is the interest earned. Once everything is
+token it is: `chain_id` 8453 and `token`, USDC's contract on Base. A position has no field of
+its own for either, and the server drops unknown ones. The portfolio's own `chain` is left
+out: it names one chain for the whole row, and an Aave row could hold markets on several. `pnlUsd` is the interest earned. Once everything is
 taken out the row says $0: the server leaves a row as it was on `not_used`, so only a
 wallet that never lent answers that.
 
