@@ -19,6 +19,11 @@
   shows in the main chat (not a side chat), and its `next` reaches the model only on a re-run; the server's end
   push still tells the owner.
 - The live card passes its venue and wallet, so the wallet total refreshes as soon as the card ends.
+- **An account opened by a first deposit is read before `setup`.** The Platforms sync answered
+  `NO_CREDENTIAL` for a Derive account this butler holds no trading key for, so the server stored the row as
+  $0 and the owner's total dropped by the whole deposit until setup ran. It now reads such an account
+  keylessly (`public/margin_watch`, the read the close-out already uses): its worth is Derive's own, and
+  `orders` is null since Derive shows resting orders only to a key.
 
 ## 0.1.2
 

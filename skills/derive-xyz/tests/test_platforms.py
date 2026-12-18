@@ -2061,6 +2061,30 @@ class RateLimited(unittest.TestCase):
         out, calls, waits = self.read(0, keyed=False)
         self.assertEqual((out["status"], calls, waits), ("not_used", ["public/get_subaccounts"], []))
 
+    def test_an_account_opened_before_setup_is_read_keylessly_at_its_worth(self):
+        calls = []
+        answers = {"public/get_subaccounts": {"subaccount_ids": [7]},
+                   "public/margin_watch": {"collaterals": [{"asset_name": "USDC", "amount": "10.988213"}],
+                                           "positions": [], "subaccount_value": "10.988213", "margin_type": "SM"}}
+
+        def rpc(method, params, headers=None):
+            calls.append(method)
+            if method not in answers:
+                raise AssertionError("unexpected call " + method)
+            return answers[method]
+        with mock.patch.object(portfolio, "read_only", lambda: None), \
+                mock.patch.object(derive, "_rpc", rpc), \
+                mock.patch.object(account, "ethereum_usdc", lambda w: {"usdc": None}), \
+                mock.patch.object(account, "derive_read_cred", lambda w: account.NEEDS_SETUP), \
+                mock.patch.object(transit, "_pending_deposits", lambda a, d, n: []):
+            out = portfolio.read(WALLET)
+        self.assertEqual((out["ok"], out["status"]), (True, "done"))
+        self.assertEqual(out["data"]["valueUsd"], 10.99)
+        self.assertIsNone(out["data"]["orders"])
+        self.assertEqual(out["notices"], [])
+        self.assertFalse([c for c in calls if c.startswith("private/")])
+        self.assertIn("public/margin_watch", calls)
+
 
 class ListingTest(unittest.TestCase):
     def test_scripts_compile(self):
