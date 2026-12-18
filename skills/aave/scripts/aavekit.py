@@ -45,7 +45,7 @@ class Unavailable(Exception):
 
 def _post(body):
     req = urllib.request.Request(API, json.dumps(body).encode(),
-                                 {"Content-Type": "application/json", "User-Agent": "butler-aave-lending"})
+                                 {"Content-Type": "application/json", "User-Agent": "butler-aave"})
     with urllib.request.urlopen(req, timeout=TIMEOUT) as f:
         return json.loads(f.read().decode())
 

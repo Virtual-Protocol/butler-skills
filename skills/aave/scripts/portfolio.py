@@ -88,7 +88,7 @@ class ChainDown(Exception):
 def _batch(url, calls):
     body = json.dumps([{"jsonrpc": "2.0", "id": i, "method": "eth_call", "params": [{"to": to, "data": data}, "latest"]}
                        for i, (to, data) in enumerate(calls)]).encode()
-    req = urllib.request.Request(url, body, {"Content-Type": "application/json", "User-Agent": "butler-aave-lending"})
+    req = urllib.request.Request(url, body, {"Content-Type": "application/json", "User-Agent": "butler-aave"})
     with urllib.request.urlopen(req, timeout=8) as f:
         got = {r.get("id"): r.get("result") for r in json.loads(f.read().decode())}
     words = []

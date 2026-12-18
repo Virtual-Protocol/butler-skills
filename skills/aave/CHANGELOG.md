@@ -2,7 +2,7 @@
 
 ## 0.1.0
 
-The first release of `aave-lending`, which replaces `stable-earn` 0.4.0. Everything
+The first release of `aave`, which replaces `stable-earn` 0.4.0. Everything
 `stable-earn` did stays, with these changes:
 
 - **One venue, Aave.** `stable-earn` was written for several lending venues and only had
@@ -22,7 +22,7 @@ The first release of `aave-lending`, which replaces `stable-earn` 0.4.0. Everyth
 - **No duty.** The `earn-account` template is gone, with `aave.py`'s duty restart (`row`)
   and step 9. `status` deletes an owner's old `earn-account` duty (it only read), so it
   stops overwriting the synced row, and says so in `old_duty`.
-- Paths are `${BEVO_SKILLS_DIR:-$HOME/skills}/aave-lending/scripts/`, and the idempotency
+- Paths are `${BEVO_SKILLS_DIR:-$HOME/skills}/aave/scripts/`, and the idempotency
   key starts `aave-`.
 - `aave.py` writes no `__pycache__` beside the scripts, which would make the Platforms
   sync treat the install as modified.

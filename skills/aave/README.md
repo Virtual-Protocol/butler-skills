@@ -1,13 +1,13 @@
-# aave-lending
+# aave
 
-The `aave-lending` skill for [Butler](https://github.com/Virtual-Protocol/butler-skills):
+The `aave` skill for [Butler](https://github.com/Virtual-Protocol/butler-skills):
 lend idle stablecoins as USDC on [Aave V3](https://aave.com) (Base), check what is lent
 and how much of it is interest, and take it out. This README is for the people
 maintaining the skill. A butler receives `SKILL.md`, `references/**/*.md` and
 `scripts/**/*.py`.
 
 - **Version:** 0.1.0 (`SKILL.md`). What changed in each release: `CHANGELOG.md`.
-- **Registry name:** `aave-lending`. Listed in `skills.json`.
+- **Registry name:** `aave`. Listed in `skills.json`.
 - **Replaces** `stable-earn`, which was written for several
   lending venues and only ever had Aave. `stable-earn` and its `earn-account` duty template
   were de-listed when this one was listed.
@@ -59,7 +59,7 @@ went in is taken for a supply the history has not caught up with, and refused.
 https://app.aave.com`. Keep that site: the row is keyed by its host, and the server hides
 aBasUSDC from the wallet's tokens while an `app.aave.com` row stands for it, so the money
 counts once. The Butler runs the script hourly, and about 8 seconds after any chat
-command naming `aave-lending/scripts`, so `status` after a supply refreshes it. The balance
+command naming `aave/scripts`, so `status` after a supply refreshes it. The balance
 and the APY are read on Base (pinned contracts, checked as `aave.py` checks them), so that
 refresh shows a supply AaveKit has not indexed yet; its split follows once it has. Only a
 hub install is synced; a link install never shows a row.
@@ -85,7 +85,7 @@ python3 -B -m unittest discover -s tests -v
 ```
 
 Everything is stubbed: the address book, every `eth_call`, AaveKit and
-`bevo-automation`. From the repository root, `python3 scripts/validate.py skills/aave-lending`.
+`bevo-automation`. From the repository root, `python3 scripts/validate.py skills/aave`.
 
 To read a real wallet (read-only):
 

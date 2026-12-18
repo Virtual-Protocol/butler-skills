@@ -30,7 +30,7 @@ HEX40 = r"0x[0-9a-fA-F]{40}"
 def out(d):
     print(json.dumps(d)); sys.exit(0)
 def http(url, body=None):
-    h = {"User-Agent": "butler-aave-lending", "Content-Type": "application/json"}
+    h = {"User-Agent": "butler-aave", "Content-Type": "application/json"}
     with urllib.request.urlopen(urllib.request.Request(url, body, h), timeout=15) as f:
         return f.read().decode()
 def book():

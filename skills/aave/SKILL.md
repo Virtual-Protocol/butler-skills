@@ -1,5 +1,5 @@
 ---
-name: aave-lending
+name: aave
 description: Earn interest on idle stablecoins by lending them as USDC on Aave (Base) - for asks like what is my USDC earning, how much have I earned, lend $2k but keep $500 free, or pull it all out.
 version: 0.1.0
 metadata: {"butler":{"moneyMoving":true,"keywords":["aave","aave lending","aave usdc","lend on aave","deposit usdc to aave","supply usdc to aave","withdraw from aave","my aave balance","how much have i earned on aave","aave interest","earn interest","earn interest on usdc","interest on my usdc","earn on my usdc","earn on idle usdc","idle usdc","idle stables","idle cash","my stables to work","make my money work","earn on my cash","stablecoin yield","stablecoin interest","stablecoins interest","earn on stablecoins","best yield on usdc","best yield on stablecoins","usdc yield","usdc apy","usdc interest rate","passive income on usdc","lend usdc","lend my usdc","usdc lending","earn on usdt","usdt yield","lend usdt","stable earn","earn","savings","usdc savings","my earn balance","withdraw from earn","withdraw my savings","how much am i earning","how much have i earned","low risk yield","safest yield"],"requires":{"bins":["acp","bevo-automation","bevo-read","jq","python3"]},"portfolio":{"script":"scripts/portfolio.py","site":"https://app.aave.com","name":"Aave","chains":["evm"],"icon":"assets/icon.png"}}}
@@ -46,7 +46,7 @@ rates, or yield on anything but dollars.
    bevo-read me
    ```
 
-   The script is installed at `${BEVO_SKILLS_DIR:-$HOME/skills}/aave-lending/scripts/aave.py`.
+   The script is installed at `${BEVO_SKILLS_DIR:-$HOME/skills}/aave/scripts/aave.py`.
    Run it there; never read, write, copy or edit a script, or build a transaction any
    other way. Missing: say the skill is not set up right, and stop.
 
@@ -54,7 +54,7 @@ rates, or yield on anything but dollars.
    have now ends here (one about lending more goes on to step 3):
 
    ```sh
-   python3 "${BEVO_SKILLS_DIR:-$HOME/skills}/aave-lending/scripts/aave.py" status <ADDRESS>
+   python3 "${BEVO_SKILLS_DIR:-$HOME/skills}/aave/scripts/aave.py" status <ADDRESS>
    acp wallet balance --json
    ```
 
@@ -86,7 +86,7 @@ rates, or yield on anything but dollars.
 
    ```sh
    acp trade --token-in usdc --chain-in 8453 --amount-in <AMOUNT> --token-out usdc --chain-out 8453 --dry-run --json
-   python3 "${BEVO_SKILLS_DIR:-$HOME/skills}/aave-lending/scripts/aave.py" quote <ADDRESS> <AMOUNT> <FEE>
+   python3 "${BEVO_SKILLS_DIR:-$HOME/skills}/aave/scripts/aave.py" quote <ADDRESS> <AMOUNT> <FEE>
    ```
 
    `<FEE>`: the preview's fees figure; 0 if it names none. Refused because the cash
@@ -134,8 +134,8 @@ rates, or yield on anything but dollars.
    the transaction and sends it itself; never send one, or write its data, any other way:
 
    ```sh
-   python3 "${BEVO_SKILLS_DIR:-$HOME/skills}/aave-lending/scripts/aave.py" supply <ADDRESS> <AMOUNT> <KEY>
-   python3 "${BEVO_SKILLS_DIR:-$HOME/skills}/aave-lending/scripts/aave.py" withdraw <ADDRESS> <AMOUNT> <KEY>
+   python3 "${BEVO_SKILLS_DIR:-$HOME/skills}/aave/scripts/aave.py" supply <ADDRESS> <AMOUNT> <KEY>
+   python3 "${BEVO_SKILLS_DIR:-$HOME/skills}/aave/scripts/aave.py" withdraw <ADDRESS> <AMOUNT> <KEY>
    ```
 
    A withdrawal needs no plan: their request is the yes, and fixes `KEY`. An `error`:
