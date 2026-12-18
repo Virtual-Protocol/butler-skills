@@ -1,5 +1,11 @@
 # Changelog
 
+## 2.4.1
+
+- **`closeOut` / `precheck` reports `minWithdrawUsd` on below-minimum cash (`key: "dust"`).** Includes the
+  activation fee when due so strategy delete can tell the owner how much is stuck and how much to add
+  instead of silently abandoning it. PAPER token and deposit-minimum rows do not carry `minWithdrawUsd`.
+
 ## 2.4.0
 
 - **A chat deposit shows as a live activity.** The `card` line `deposit` answers is now

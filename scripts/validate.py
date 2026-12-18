@@ -2550,6 +2550,8 @@ def _check_close_out(close_out, errors: list[str]) -> None:
             "key": (True, _str(120), "a non-empty string of at most 120 characters"),
             "title": (True, _str(200), "a non-empty string of at most 200 characters"),
             "valueUsd": (True, usd, "a number from 0 to 1e15 or null"),
+            "minWithdrawUsd": (False, lambda v: _is_num(v) and 0 < v <= 1_000_000,
+                               "a number greater than 0 and at most 1e6"),
         },
     }
     for name, spec in row_specs.items():

@@ -97,7 +97,7 @@ export async function precheck({ address, net, signerMod = null }) {
       orders: [],
     };
     const held = lost.map((p) => ({ key: p.tokenId, title: clip(`${title(p)} (lost, worth $0)`), valueUsd: 0 }));
-    if (dust) held.push({ key: "cash", title: clip(belowMinimumTitle(pusdMicro)), valueUsd: round2(fromMicro(pusdMicro)) });
+    if (dust) held.push({ key: "cash", title: clip(belowMinimumTitle(pusdMicro)), valueUsd: round2(fromMicro(pusdMicro)), minWithdrawUsd: MIN_WITHDRAW_USD });
     if (held.length > 0) out.held = held;
     return out;
   } catch (err) {

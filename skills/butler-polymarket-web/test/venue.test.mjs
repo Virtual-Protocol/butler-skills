@@ -244,9 +244,15 @@ test("teardown: under $3 never leaves for Polygon: it stays in Polymarket and pr
   assert.ok(!net.calls.some((c) => c.path === "/submit" || c.path === "/withdraw"));
   const pre = await precheck({ address: DUTY.address, net });
   assert.equal(pre.freeUsd, 0);
-  assert.equal(pre.held.find((h) => h.key === "cash").valueUsd, 2.5);
+  const cashHeld = pre.held.find((h) => h.key === "cash");
+  assert.equal(cashHeld.valueUsd, 2.5);
+  assert.equal(cashHeld.minWithdrawUsd, 3);
   const withPosition = await precheck({ address: DUTY.address, net: venueNet({ cash: 2_500_000 }) });
   assert.equal(withPosition.freeUsd, 2.5);
+  assert.equal(withPosition.held?.find((h) => h.key === "cash"), undefined);
+  for (const h of withPosition.held ?? []) {
+    assert.equal("minWithdrawUsd" in h, false);
+  }
 
   const down = teardownNet(7_250_000, { bridgeUp: false });
   const kept = await withdraw({ address: DUTY.address, everything: false, net: down, signerMod, sign: dutySign });

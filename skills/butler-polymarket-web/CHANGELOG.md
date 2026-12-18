@@ -1,5 +1,12 @@
 # Changelog
 
+## 1.1.1
+
+- **`precheck` reports `minWithdrawUsd: 3` on below-minimum cash in `held[]`.** When a wallet has no open
+  or won Polymarket positions and holds pUSD under the $3 bridge minimum, the `key: "cash"` row in
+  `held[]` now carries `minWithdrawUsd: 3` so strategy delete can warn the owner instead of silently
+  abandoning the cash. Lost $0 shares do not carry `minWithdrawUsd`.
+
 ## 1.1.0
 
 - **A slow withdraw shows as a live activity.** When `withdraw.mjs` answers `in_progress` or `on_the_way` on

@@ -2185,6 +2185,7 @@ def test_portfolio_output_accepts_close_out_on_done():
     assert validate.check_portfolio_output(env) == []
     env["closeOut"]["positions"][0]["fairSource"] = None
     env["closeOut"]["holdUntil"] = "2026-12-11T10:00:00Z"
+    env["closeOut"]["held"].append({"key": "cash", "title": "Below min", "valueUsd": 1.96, "minWithdrawUsd": 3})
     assert validate.check_portfolio_output(env) == []
 
 
@@ -2198,6 +2199,9 @@ def test_portfolio_output_rejects_bad_close_out():
     assert any("closeOut.extra" in e for e in errors_for(lambda c: c.update(extra=1)))
     assert any("closeOut.freeUsd" in e for e in errors_for(lambda c: c.update(freeUsd=-1)))
     assert any("closeOut.held" in e for e in errors_for(lambda c: c.pop("held")))
+    assert any("minWithdrawUsd" in e for e in errors_for(lambda c: c["held"][0].update(minWithdrawUsd=0)))
+    assert any("minWithdrawUsd" in e for e in errors_for(lambda c: c["held"][0].update(minWithdrawUsd=-1)))
+    assert any("minWithdrawUsd" in e for e in errors_for(lambda c: c["held"][0].update(minWithdrawUsd="3")))
     assert any("holdUntil" in e for e in errors_for(lambda c: c.update(holdUntil="2026-12-11T10:00:00")))
     assert any("expiresAt" in e for e in errors_for(lambda c: c["positions"][0].update(expiresAt="2026-12-20")))
     assert any("fairSource" in e for e in errors_for(lambda c: c["positions"][0].update(fairSource="last")))
