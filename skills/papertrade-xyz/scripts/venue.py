@@ -299,7 +299,8 @@ def close_out(address, now=time.time):
     shown = position_rows(held)
     kept = []
     if 0.01 <= available and available - fee < pt.MIN_WITHDRAW:
-        kept.append({"key": "dust", "title": DUST_TITLE, "valueUsd": _cents(available)})
+        kept.append({"key": "dust", "title": DUST_TITLE, "valueUsd": _cents(available),
+                     "minWithdrawUsd": round(pt.MIN_WITHDRAW + fee, 2)})
     kept += moving["held"]
     kept += _paper_rows(address)
     moves = moving["moves"]

@@ -169,7 +169,7 @@ The ids `hyperliquid-perp` and `hyperliquid-spot` are reserved: bevo-server owns
 
 **precheck output** (the venue's account, plus `venue`, `readable` and `reason`):
 
-`{"venue","readable":bool,"reason":str|null,"freeUsd":num,"inTransitUsd":num,"positions":[{"key","title","valueUsd":num|null,"closable":bool}],"orders":[{"key","title","reservedUsd":num|null}],"held"?:[{"key","title","valueUsd":num|null}]}`
+`{"venue","readable":bool,"reason":str|null,"freeUsd":num,"inTransitUsd":num,"positions":[{"key","title","valueUsd":num|null,"closable":bool}],"orders":[{"key","title","reservedUsd":num|null}],"held"?:[{"key","title","valueUsd":num|null,"minWithdrawUsd"?:num}]}`
 
 Amounts are USD and at least 0. The venue is **unreadable** on any of: a non-zero exit, a timeout, bad JSON, `venue` not equal to `id`, `readable:false`, or `freeUsd` / `inTransitUsd` missing or negative. It is **empty** when it is readable, has no positions, no orders, and both amounts are under 0.01. Unreadable never counts as empty.
 
@@ -188,7 +188,7 @@ A venue that lives inside another venue's account (Outcome inside Hyperliquid, s
 
 A `key` names the thing itself, not the skill's view of it. Orders and tokens that live on Hyperliquid use Hyperliquid's own ids: an order is `oid:<order id>`, a spot token or outcome share is `spot:<coin>` (`spot:#114930`). bevo-server reads the same wallet's Hyperliquid orders and tokens under those keys, and a delete's summary counts one key once; any other key shows the same order or bet twice.
 
-precheck may also report `held` rows, `"held":[{"key","title","valueUsd":num|null}]` (at most 200): value kept in the wallet that never blocks a delete. It may also report `steps`, the same rows as `closeOut.steps` (below), and `moves` and `depositTo`, the same as in `closeOut` (see Moves below). precheck depends on no installed package (no `node_modules`, no pip dependency) and gets no signer. withdraw signs only as the wallet the Butler pins with `--walletid` / `--address`, never the owner's main wallet. A venue `id` never changes once published.
+precheck may also report `held` rows, `"held":[{"key","title","valueUsd":num|null,"minWithdrawUsd"?:num}]` (at most 200): value kept in the wallet that never blocks a close-out or copy stop. Set `minWithdrawUsd` (positive, at most 1e6) only on recoverable cash that is below the venue's withdrawal minimum (so strategy delete can warn the owner instead of silently abandoning it); omit it for lost $0 positions, spot tokens, or unrecoverable fee-sized dust. It may also report `steps`, the same rows as `closeOut.steps` (below), and `moves` and `depositTo`, the same as in `closeOut` (see Moves below). precheck depends on no installed package (no `node_modules`, no pip dependency) and gets no signer. withdraw signs only as the wallet the Butler pins with `--walletid` / `--address`, never the owner's main wallet. A venue `id` never changes once published.
 
 The **account shape** is the same everywhere a venue's holdings are read: `{"freeUsd","inTransitUsd","positions":[{"key","title","valueUsd","closable"}],"orders":[{"key","title","reservedUsd"}],"held"?:[...]}`, as precheck answers it above. A copyable skill's `watch` answers it too, as `account` beside its fills, flows and cursor.
 
@@ -375,7 +375,7 @@ closeOut = { freeUsd: number|null, inTransitUsd: number|null,
              positions: [{key, title, valueUsd|null, size|null, fairPrice|null, fairSource: "mark"|"mid"|null,
                           closePrice|null, entryPrice|null, expiresAt: ISO-8601 with offset|null, closable: bool}],
              orders: [{key, title, reservedUsd|null}],
-             held: [{key, title, valueUsd|null}],
+             held: [{key, title, valueUsd|null, minWithdrawUsd?}],
              holdUntil: ISO-8601 with offset|null,
              steps?: [{key, label, state: "done"|"current"|"pending"|"skipped",
                        usd?: number|null, count?: int|null, reason?: str|null,

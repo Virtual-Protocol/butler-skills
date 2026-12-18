@@ -51,6 +51,8 @@ class Venue(unittest.TestCase):
         self.assertEqual(out["freeUsd"], 0)
         keys = [h["key"] for h in out["held"]]
         self.assertEqual(keys, ["dust", "paper"])
+        self.assertEqual(out["held"][0]["minWithdrawUsd"], pt.MIN_WITHDRAW)
+        self.assertNotIn("minWithdrawUsd", out["held"][1])
         self.assertIn("12,345 PAPER", out["held"][1]["title"])
 
     def test_precheck_unreadable_is_never_empty(self):
@@ -522,6 +524,7 @@ class Transit(unittest.TestCase):
         view = self.view(self.t0)
         self.assertEqual(view["freeUsd"], 0)
         self.assertEqual(view["held"][0]["key"], "dust")
+        self.assertEqual(view["held"][0]["minWithdrawUsd"], round(pt.MIN_WITHDRAW + pt.ACTIVATION_FEE, 2))
 
 
 if __name__ == "__main__":
