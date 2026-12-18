@@ -37,7 +37,12 @@ LABELS = {
     "earned": ("Earned", "이자 수익", "已赚利息"),
     "apy": ("APY (variable)", "연 수익률 (변동)", "年化收益率（浮动）"),
     "week": ("About a week", "주간 예상 이자", "每周约"),
+    "chain_id": ("Chain ID", "체인 ID", "链 ID"),
+    "token": ("Token contract", "토큰 컨트랙트", "代币合约"),
 }
+CHAIN_ID = 8453
+# Checksummed, as explorers and wallets show it.
+USDC_TOKEN = "0x833589fCD6eDb6E08f4c7C32D4f71b54bdA02913"
 
 
 class Failure(Exception):
@@ -60,7 +65,7 @@ def to_portfolio(wallet, pos, as_of=None):
     as_of = as_of or time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime())
     if not value:
         return {"wallet": wallet, "asOf": as_of, "currency": "USD", "valueUsd": 0.0, "availableUsd": None,
-                "positions": [], "orders": []}
+                "chain": "Base", "positions": [], "orders": []}
     apy = pos["apy_pct"]
     week = round(value * apy / 100 / 52, 2) if apy is not None else None
     earned = float(pos["earned"]) if pos["earned"] is not None else None
@@ -73,8 +78,10 @@ def to_portfolio(wallet, pos, as_of=None):
         lines += [_line("apy", "pct", apy), _line("week", "usd", week, show="sheet", estimate=True)]
         details += [{"label": "APY (variable)", "value": "%s%%" % apy},
                     {"label": "About a week", "value": _money(week)}]
+    # Hidden: which token on which chain, for whatever reads the row rather than for the owner.
+    lines += [_line("chain_id", "number", CHAIN_ID, show="none"), _line("token", "text", USDC_TOKEN, show="none")]
     return {"wallet": wallet, "asOf": as_of,
-            "currency": "USD", "valueUsd": value, "availableUsd": None,
+            "currency": "USD", "valueUsd": value, "availableUsd": None, "chain": "Base",
             "positions": [{"id": "aave-v3-base-usdc", "market": "USDC", "outcome": None, "side": "lent",
                            "size": float(pos["usdc"]), "unit": "USDC", "entryPrice": None, "markPrice": None,
                            "valueUsd": value, "pnlUsd": earned, "details": details, "lines": lines}],

@@ -30,9 +30,9 @@ def main(*argv):
 class ToPortfolio(unittest.TestCase):
     def test_one_lent_position_with_what_was_put_in_and_earned(self):
         out = portfolio.to_portfolio(WALLET, FULL, as_of="2026-12-14T00:00:00Z")
-        self.assertEqual({k: out[k] for k in ("wallet", "asOf", "currency", "valueUsd", "availableUsd", "orders")},
+        self.assertEqual({k: out[k] for k in ("wallet", "asOf", "currency", "valueUsd", "availableUsd", "chain", "orders")},
                          {"wallet": WALLET, "asOf": "2026-12-14T00:00:00Z", "currency": "USD", "valueUsd": 540.16,
-                          "availableUsd": None, "orders": []})
+                          "availableUsd": None, "chain": "Base", "orders": []})
         (p,) = out["positions"]
         self.assertEqual((p["market"], p["side"], p["unit"], p["size"], p["valueUsd"], p["pnlUsd"]),
                          ("USDC", "lent", "USDC", 540.159971, 540.16, 1.55))
@@ -40,13 +40,16 @@ class ToPortfolio(unittest.TestCase):
                                         {"label": "APY (variable)", "value": "3.3%"},
                                         {"label": "About a week", "value": "$0.34"}])
         self.assertEqual([(l["key"], l["kind"], l["value"]) for l in p["lines"]],
-                         [("put_in", "usd", 538.61), ("earned", "usd", 1.55), ("apy", "pct", 3.3), ("week", "usd", 0.34)])
+                         [("put_in", "usd", 538.61), ("earned", "usd", 1.55), ("apy", "pct", 3.3), ("week", "usd", 0.34),
+                          ("chain_id", "number", 8453), ("token", "text", "0x833589fCD6eDb6E08f4c7C32D4f71b54bdA02913")])
+        self.assertEqual([l["show"] for l in p["lines"][-2:]], ["none", "none"])
+        self.assertEqual(portfolio.USDC_TOKEN.lower(), portfolio.USDC)
 
     def test_no_split_shows_only_the_balance_and_rate(self):
         out = portfolio.to_portfolio(WALLET, {**FULL, "put_in": None, "earned": None})
         (p,) = out["positions"]
         self.assertIsNone(p["pnlUsd"])
-        self.assertEqual([l["key"] for l in p["lines"]], ["apy", "week"])
+        self.assertEqual([l["key"] for l in p["lines"]], ["apy", "week", "chain_id", "token"])
         self.assertEqual([d["label"] for d in p["details"]], ["APY (variable)", "About a week"])
 
     def test_lines_fit_the_display_contract(self):
@@ -114,7 +117,7 @@ class Position(unittest.TestCase):
     def test_no_rate_leaves_out_its_lines(self):
         got = self.read((D(20), None), [(D(19), self.LONG_AGO)])
         (p,) = portfolio.to_portfolio(WALLET, got)["positions"]
-        self.assertEqual([l["key"] for l in p["lines"]], ["put_in", "earned"])
+        self.assertEqual([l["key"] for l in p["lines"]], ["put_in", "earned", "chain_id", "token"])
 
     def test_history_down_shows_the_balance_unsplit(self):
         down = aavekit.Unavailable("down")
