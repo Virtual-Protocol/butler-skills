@@ -4,9 +4,10 @@
     portfolio.py [--walletid <id>] --address 0x...
 
 One position, USDC lent, at what is lent now, interest included: how much of it the
-owner put in and how much is interest, the APY, and about a week's interest, all from
-Aave's API (`aavekit.py`). With the history unreadable or not yet caught up, the row shows
-the balance and the APY, unsplit.
+owner put in and how much is interest, the APY, and about a week's interest. The balance
+and the APY are read on-chain, so the row is right the moment a supply or withdrawal
+lands (AaveKit's when Base cannot be read); the split is Aave's API's (`aavekit.py`). With
+the history unreadable or not yet caught up, the row shows the balance and the APY, unsplit.
 
 A wallet that lent before and has taken everything out reports $0 and no position: the
 server leaves a row as it was on `not_used`, so that would keep showing the old balance.
@@ -17,12 +18,19 @@ import os
 import re
 import sys
 import time
+import urllib.request
 from decimal import Decimal
 
 # A `__pycache__` beside the scripts would read as a changed install, which the sync refuses to run.
 sys.dont_write_bytecode = True
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import aavekit  # noqa: E402
+
+RPCS = ["https://mainnet.base.org", "https://base-rpc.publicnode.com"]
+PROVIDER = "0xe20fcbdbffc4dd138ce8b2e6fbb6cb49777ad64d"
+POOL = "0xa238dd80c259a72e81d7e4664a9801593f98d1c5"
+USDC = "0x833589fcd6edb6e08f4c7c32d4f71b54bda02913"
+AUSDC = "0x4e65fe4dba92790696d040ac24aa414708f5c0ab"
 
 LABELS = {
     "put_in": ("Put in", "원금", "本金"),
@@ -73,10 +81,52 @@ def to_portfolio(wallet, pos, as_of=None):
             "orders": []}
 
 
+class ChainDown(Exception):
+    pass
+
+
+def _batch(url, calls):
+    body = json.dumps([{"jsonrpc": "2.0", "id": i, "method": "eth_call", "params": [{"to": to, "data": data}, "latest"]}
+                       for i, (to, data) in enumerate(calls)]).encode()
+    req = urllib.request.Request(url, body, {"Content-Type": "application/json", "User-Agent": "butler-aave-lending"})
+    with urllib.request.urlopen(req, timeout=8) as f:
+        got = {r.get("id"): r.get("result") for r in json.loads(f.read().decode())}
+    words = []
+    for i in range(len(calls)):
+        r = got.get(i)
+        if not isinstance(r, str) or len(r) <= 2:
+            raise ChainDown("no answer to call %d" % i)
+        words.append([int(r[j:j + 64], 16) for j in range(2, len(r), 64)])
+    return words
+
+
+def chain_lent(address):
+    """(USDC lent now, interest included, APY in percent), read on Base. Raises ChainDown when
+    no RPC answers, or Aave's contracts are not the pinned ones."""
+    word = lambda a: a[2:].lower().rjust(64, "0")
+    calls = [(PROVIDER, "0x026b1d5f"), (POOL, "0x35ea6a75" + word(USDC)), (AUSDC, "0x70a08231" + word(address))]
+    err = None
+    for url in RPCS:
+        try:
+            pool, reserve, balance = _batch(url, calls)
+            break
+        except Exception as e:
+            err = e
+    else:
+        raise ChainDown(str(err)[:200])
+    if "0x%040x" % pool[0] != POOL or "0x%040x" % reserve[8] != AUSDC:
+        raise ChainDown("Aave's contracts are not the pinned ones")
+    rate = reserve[2] / 1e27
+    return Decimal(balance[0]) / 10**6, round(((1 + rate / 31536000) ** 31536000 - 1) * 100, 2)
+
+
 def position(address):
     """{usdc, apy_pct, put_in, earned} for `address`, `usdc` 0 when all of it was taken out, or None
     when it never lent. Raises aavekit.Unavailable when AaveKit cannot say."""
-    usdc, apy = aavekit.lent(address)
+    try:
+        usdc, apy = chain_lent(address)
+    except ChainDown:
+        usdc, apy = aavekit.lent(address)
     try:
         events = aavekit.history(address)
     except aavekit.Unavailable:

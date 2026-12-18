@@ -1,4 +1,4 @@
-"""`scripts/portfolio.py`: what AaveKit says as `portfolio/v1`, no network."""
+"""`scripts/portfolio.py`: what Base and AaveKit say as `portfolio/v1`, no network."""
 import contextlib
 import io
 import json
@@ -73,14 +73,25 @@ class ToPortfolio(unittest.TestCase):
 class Position(unittest.TestCase):
     LONG_AGO = "2026-01-01T00:00:00Z"
 
-    def read(self, lent, history):
+    def read(self, lent, history, kit=None):
+        """`lent` is what Base answers; `kit` is AaveKit's balance, read only when Base cannot be."""
         pick = lambda x: {"side_effect": x} if isinstance(x, Exception) else {"return_value": x}
-        with mock.patch.object(aavekit, "lent", **pick(lent)), mock.patch.object(aavekit, "history", **pick(history)):
+        kit = kit or mock.Mock(side_effect=AssertionError("read AaveKit's balance"))
+        with mock.patch.object(portfolio, "chain_lent", **pick(lent)), mock.patch.object(aavekit, "lent", kit), \
+                mock.patch.object(aavekit, "history", **pick(history)):
             return portfolio.position(WALLET)
 
-    def test_balance_rate_and_split_from_aavekit(self):
+    def test_balance_and_rate_from_the_chain_split_from_aavekit(self):
         self.assertEqual(self.read((D("20.504999"), 3.3), [(D(20), self.LONG_AGO)]),
                          {"usdc": D("20.504999"), "apy_pct": 3.3, "put_in": D("20.00"), "earned": D("0.50")})
+
+    def test_a_supply_aavekit_has_not_seen_yet_still_shows_its_balance(self):
+        got = self.read((D(25), 3.3), [(D(5), self.LONG_AGO)])
+        self.assertEqual((got["usdc"], got["put_in"], got["earned"]), (D(25), None, None))
+
+    def test_the_chain_down_falls_back_to_aavekit(self):
+        got = self.read(portfolio.ChainDown("x"), [(D(20), self.LONG_AGO)], kit=mock.Mock(return_value=(D("20.5"), 3.1)))
+        self.assertEqual(got, {"usdc": D("20.5"), "apy_pct": 3.1, "put_in": D("20.00"), "earned": D("0.50")})
 
     def test_a_closed_position_does_not_count_towards_this_one(self):
         got = self.read((D(5), 3.3), [(D(100), self.LONG_AGO), (D("-100.23"), "2026-06-01T00:00:00Z"),
@@ -108,9 +119,54 @@ class Position(unittest.TestCase):
     def test_history_down_shows_the_balance_unsplit(self):
         down = aavekit.Unavailable("down")
         self.assertEqual(self.read((D("20.5"), 3.3), down), {"usdc": D("20.5"), "apy_pct": 3.3, "put_in": None, "earned": None})
-        for lent, history in [((D(0), None), down), (down, [])]:
-            with self.assertRaises(aavekit.Unavailable):
-                self.read(lent, history)
+        with self.assertRaises(aavekit.Unavailable):
+            self.read((D(0), None), down)
+        with self.assertRaises(aavekit.Unavailable):
+            self.read(portfolio.ChainDown("x"), [], kit=mock.Mock(side_effect=down))
+
+
+def rpc_answer(pool=portfolio.POOL, atoken=portfolio.AUSDC, balance=20_500_000, rate=int(0.0325 * 1e27)):
+    word = lambda n: "%064x" % n
+    reserve = "0x" + "".join(word(x) for x in [0, 0, rate, 0, 0, 0, 0, 0, int(atoken, 16)]) + word(0) * 6
+    return [{"jsonrpc": "2.0", "id": 0, "result": "0x" + word(int(pool, 16))},
+            {"jsonrpc": "2.0", "id": 2, "result": "0x" + word(balance)},
+            {"jsonrpc": "2.0", "id": 1, "result": reserve}]
+
+
+class ChainLent(unittest.TestCase):
+    def read(self, *answers):
+        sent = []
+
+        def urlopen(req, timeout=None):
+            sent.append((req.full_url, json.loads(req.data)))
+            answer = answers[len(sent) - 1]
+            if isinstance(answer, Exception):
+                raise answer
+            res = mock.MagicMock()
+            res.__enter__.return_value.read.return_value = json.dumps(answer).encode()
+            return res
+        with mock.patch("urllib.request.urlopen", urlopen):
+            got = portfolio.chain_lent(WALLET)
+        return got, sent
+
+    def test_balance_and_apy_in_one_request(self):
+        (usdc, apy), sent = self.read(rpc_answer())
+        self.assertEqual((usdc, apy), (D("20.5"), 3.3))
+        (url, calls), = sent
+        self.assertEqual(url, portfolio.RPCS[0])
+        self.assertEqual(calls[2]["params"][0], {"to": portfolio.AUSDC, "data": "0x70a08231" + WALLET[2:].rjust(64, "0")})
+
+    def test_the_second_rpc_when_the_first_fails(self):
+        (usdc, _), sent = self.read(OSError("down"), rpc_answer(balance=0))
+        self.assertEqual((usdc, [u for u, _ in sent]), (D(0), portfolio.RPCS))
+
+    def test_no_rpc_or_other_contracts_are_chain_down(self):
+        for answers in [(OSError("a"), OSError("b")),
+                        ([{"id": 0, "error": {"message": "x"}}], [{"id": 0, "result": "0x"}]),
+                        (rpc_answer(pool="0x" + "22" * 20),),
+                        (rpc_answer(atoken="0x" + "33" * 20),)]:
+            with self.assertRaises(portfolio.ChainDown, msg=answers):
+                self.read(*answers)
 
 
 class Main(unittest.TestCase):

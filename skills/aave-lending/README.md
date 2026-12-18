@@ -28,8 +28,8 @@ Every Aave detail is in this folder. The Butler's rails it uses are generic:
 | File | What it does |
 | --- | --- |
 | `scripts/aave.py` | `status`, `quote`, `supply`, `withdraw`: the market and balances read on-chain, transactions for the pinned contracts built and handed to the wallet |
-| `scripts/aavekit.py` | Aave's API (AaveKit): the row's balance and APY, and what is lent split into put in and earned |
-| `scripts/portfolio.py` | the Platforms row, `portfolio/v1` |
+| `scripts/aavekit.py` | Aave's API (AaveKit): what is lent split into put in and earned, and the row's balance and APY when Base cannot be read |
+| `scripts/portfolio.py` | the Platforms row, `portfolio/v1`: balance and APY read on-chain in one batched request, the split from `aavekit.py` |
 | `references/aave.md` | the market, every field, the risks, what to say |
 | `references/explain.md` | where the yield comes from, in plain words |
 
@@ -59,8 +59,10 @@ went in is taken for a supply the history has not caught up with, and refused.
 https://app.aave.com`. Keep that site: the row is keyed by its host, and the server hides
 aBasUSDC from the wallet's tokens while an `app.aave.com` row stands for it, so the money
 counts once. The Butler runs the script hourly, and about 8 seconds after any chat
-command naming `aave-lending/scripts`, so `status` after a supply refreshes it. Only a hub
-install is synced; a link install never shows a row.
+command naming `aave-lending/scripts`, so `status` after a supply refreshes it. The balance
+and the APY are read on Base (pinned contracts, checked as `aave.py` checks them), so that
+refresh shows a supply AaveKit has not indexed yet; its split follows once it has. Only a
+hub install is synced; a link install never shows a row.
 
 The row is one position, USDC lent, with `lines` (put in, earned, APY, about a week;
 each labelled in English, Korean and Chinese) and the same four as English `details` for

@@ -2,7 +2,7 @@
 name: aave-lending
 description: Earn interest on idle stablecoins by lending them as USDC on Aave (Base) - for asks like what is my USDC earning, how much have I earned, lend $2k but keep $500 free, or pull it all out.
 version: 0.1.0
-metadata: {"butler":{"moneyMoving":true,"keywords":["aave","aave lending","aave usdc","lend on aave","deposit usdc to aave","supply usdc to aave","withdraw from aave","my aave balance","how much have i earned on aave","aave interest","earn interest","earn interest on usdc","interest on my usdc","earn on my usdc","earn on idle usdc","idle usdc","idle stables","idle cash","my stables to work","make my money work","earn on my cash","stablecoin yield","stablecoin interest","stablecoins interest","earn on stablecoins","best yield on usdc","best yield on stablecoins","usdc yield","usdc apy","usdc interest rate","passive income on usdc","lend usdc","lend my usdc","usdc lending","earn on usdt","usdt yield","lend usdt","how much am i earning","how much have i earned","low risk yield","safest yield"],"requires":{"bins":["acp","bevo-automation","bevo-read","jq","python3"]},"portfolio":{"script":"scripts/portfolio.py","site":"https://app.aave.com","name":"Aave","chains":["evm"],"icon":"assets/icon.png"}}}
+metadata: {"butler":{"moneyMoving":true,"keywords":["aave","aave lending","aave usdc","lend on aave","deposit usdc to aave","supply usdc to aave","withdraw from aave","my aave balance","how much have i earned on aave","aave interest","earn interest","earn interest on usdc","interest on my usdc","earn on my usdc","earn on idle usdc","idle usdc","idle stables","idle cash","my stables to work","make my money work","earn on my cash","stablecoin yield","stablecoin interest","stablecoins interest","earn on stablecoins","best yield on usdc","best yield on stablecoins","usdc yield","usdc apy","usdc interest rate","passive income on usdc","lend usdc","lend my usdc","usdc lending","earn on usdt","usdt yield","lend usdt","stable earn","earn","savings","usdc savings","my earn balance","withdraw from earn","withdraw my savings","how much am i earning","how much have i earned","low risk yield","safest yield"],"requires":{"bins":["acp","bevo-automation","bevo-read","jq","python3"]},"portfolio":{"script":"scripts/portfolio.py","site":"https://app.aave.com","name":"Aave","chains":["evm"],"icon":"assets/icon.png"}}}
 ---
 
 ## When to use
@@ -154,8 +154,8 @@ rates, or yield on anything but dollars.
 ### Portfolio
 
 `scripts/portfolio.py` is Butler's Platforms sync, never chat: one Aave row per wallet,
-what is lent with what was put in and what is interest, from Aave's API
-(`scripts/aavekit.py`) as `status` does. It shows $0 once everything is
+what is lent and the APY read on-chain, and what was put in and what is interest from
+Aave's API (`scripts/aavekit.py`), as `status` does. It shows $0 once everything is
 out. In chat, "my Aave balance" is step 2.
 
 ## Idempotency and retries
