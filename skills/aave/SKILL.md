@@ -190,6 +190,8 @@ Pending is not failed: wait, then re-read step 2. A new `KEY` only for a new req
 ## Limits
 
 - Lends USDC on Aave V3 (Base); never borrows. One request at a time.
+- Chat only, from the owner's main wallet. Never run these scripts from a duty: there the
+  duty's own wallet signs, and it would lend into the main wallet's position.
 - Moves stablecoins only into USDC on Base, only to lend it, only to the owner's own
   wallet (never `--recipient`). A withdrawal stays USDC; never swap it back unasked.
 - Interest accrues in the balance; nothing to claim. Approvals are exact, never unlimited.

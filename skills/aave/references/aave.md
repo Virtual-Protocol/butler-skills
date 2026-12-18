@@ -36,6 +36,9 @@ which contracts the owner approves. It checks the Pool against the address provi
 `getPool` and aUSDC against the Pool's own `getReserveData` before any figure is trusted;
 a mismatch is `address_mismatch`.
 
+A lend or withdrawal card starts `scripts/refresh.py` in the background, which refreshes the
+Platforms row once the owner approves it. Never run it yourself.
+
 ## Put in and earned
 
 `put_in_usdc` is what went in and has not come out since the wallet last had nothing

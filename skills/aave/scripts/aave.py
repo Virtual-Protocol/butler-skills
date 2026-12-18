@@ -9,13 +9,14 @@ Prints one JSON object. Fields: references/aave.md.
 
 `supply` and `withdraw` hand the next transaction to `acp wallet send-transaction`
 themselves, under the key <KEY>:<op>, so no one copies calldata: a model retyping it once
-dropped a byte. The wallet signs nothing here: from a chat each is an approval card.
+dropped a byte. The wallet signs nothing here: from a chat each is an approval card. A lend
+or withdrawal card starts `refresh.py`, which refreshes the Platforms row once it is approved.
 
 The market and the balances it builds calldata from are read on-chain. `status` also
 says how much of what is lent the owner put in and how much is interest, from Aave's API
 (`aavekit.py`), the figures the Platforms row shows.
 """
-import json, os, re, subprocess, sys, urllib.request
+import json, os, re, shutil, subprocess, sys, urllib.request
 from decimal import Decimal
 # A `__pycache__` beside the scripts would read as a changed install, and the Platforms sync would stop reading it.
 sys.dont_write_bytecode = True
@@ -133,6 +134,17 @@ def retire_old_duty():
         if r.returncode != 0:
             return {"old_duty": "not_removed"}
     return {"old_duty": "removed"}
+def watch(card):
+    """Refresh the row once the owner approves `card`, which lands after this turn has ended.
+    Best effort, and only on a Butler: the hourly sync still covers it."""
+    if not (shutil.which("bevo-platforms") and shutil.which("bevo-read")):
+        return
+    try:
+        subprocess.Popen([sys.executable, os.path.join(os.path.dirname(os.path.abspath(__file__)), "refresh.py"), owner, card],
+                         stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL,
+                         start_new_session=True, close_fds=True)
+    except Exception:
+        pass
 def send(amount, txs):
     """File the first of `txs`; a second is sent by the same command once the first has executed."""
     tx, then = txs[0], [x["op"] for x in txs[1:]]
@@ -142,7 +154,10 @@ def send(amount, txs):
     try:
         r = subprocess.run(argv, capture_output=True, text=True, timeout=100)
         if r.returncode == 0:
-            out({**done, "sent": json.loads(r.stdout)})
+            got = json.loads(r.stdout)
+            if tx["op"] in ("supply", "withdraw") and got.get("status") == "manual_signing_required" and not got.get("replay"):
+                watch(done["key"])
+            out({**done, "sent": got})
         detail = r.stderr or r.stdout
     except (OSError, ValueError, subprocess.TimeoutExpired) as e:
         detail = str(e)

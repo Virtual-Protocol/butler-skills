@@ -106,8 +106,9 @@ KIT_USDC = "0x833589fCD6eDb6E08f4c7C32D4f71b54bdA02913"
 HISTORY = [(D("19.5"), "2026-01-01T00:00:00Z")]
 
 
-def run(chain, *args, automation=None, history=HISTORY):
+def run(chain, *args, automation=None, history=HISTORY, butler=True):
     automation = automation or Automation()
+    run.spawned = spawned = []
     position = mock.Mock(side_effect=[history])
     run.position = position
 
@@ -123,7 +124,9 @@ def run(chain, *args, automation=None, history=HISTORY):
 
     stdout = io.StringIO()
     with mock.patch("urllib.request.urlopen", urlopen), mock.patch.object(sys, "argv", [SCRIPT, *args]), \
-            mock.patch("subprocess.run", automation), mock.patch.object(aavekit, "history", position):
+            mock.patch("subprocess.run", automation), mock.patch.object(aavekit, "history", position), \
+            mock.patch("subprocess.Popen", lambda argv, **kw: spawned.append((argv, kw))), \
+            mock.patch("shutil.which", lambda name: "/usr/bin/" + name if butler else None):
         with contextlib.redirect_stdout(stdout), contextlib.suppress(SystemExit):
             runpy.run_path(SCRIPT, run_name="__main__")
     return json.loads(stdout.getvalue())
@@ -301,6 +304,27 @@ class Withdraw(unittest.TestCase):
 
     def test_still_withdraws_from_a_frozen_market(self):
         self.assertIn("sent", run(Chain(config=config(frozen=True)), "withdraw", OWNER, "1", KEY))
+
+
+class Refresh(unittest.TestCase):
+    def card(self, **extra):
+        return mock.MagicMock(returncode=0, stdout=json.dumps({"status": "manual_signing_required", "approvalId": 7, **extra}), stderr="")
+
+    def test_a_lend_or_withdrawal_card_refreshes_the_row_once_approved(self):
+        for chain, args, op in [(Chain(allowance=10_000_000), ("supply", OWNER, "10", KEY), "supply"),
+                                (Chain(), ("withdraw", OWNER, "all", KEY), "withdraw")]:
+            run(chain, *args, automation=Automation(acp=self.card()))
+            (argv, kw), = run.spawned
+            self.assertEqual((pathlib.Path(argv[1]).name, argv[2:]), ("refresh.py", [OWNER, KEY + ":" + op]))
+            self.assertTrue(kw["start_new_session"])
+
+    def test_no_refresh_for_the_allowance_a_replay_a_sent_transaction_or_off_a_butler(self):
+        for chain, card, butler in [(Chain(), self.card(), True),
+                                    (Chain(allowance=10_000_000), self.card(replay=True), True),
+                                    (Chain(allowance=10_000_000), mock.MagicMock(returncode=0, stdout='{"status": "executed"}', stderr=""), True),
+                                    (Chain(allowance=10_000_000), self.card(), False)]:
+            run(chain, "supply", OWNER, "10", KEY, automation=Automation(acp=card), butler=butler)
+            self.assertEqual(run.spawned, [])
 
 
 class Send(unittest.TestCase):

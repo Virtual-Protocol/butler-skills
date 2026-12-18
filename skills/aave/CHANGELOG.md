@@ -18,7 +18,10 @@ The first release of `aave`, which replaces `stable-earn` 0.4.0. Everything
   does. `scripts/portfolio.py` reports one position, USDC lent, with
   put in, earned, the APY and about a week (labelled in English, Korean and Chinese), on
   the same `app.aave.com` row. The Butler syncs it hourly and after any chat command that
-  runs the skill. Balance and APY are read on-chain, as the duty did.
+  runs the skill. Balance and APY are read on-chain, as the duty did. A lend or withdrawal
+  card the owner approves later refreshes the row once it goes through (`scripts/refresh.py`).
+- **Chat only, from the main wallet**, as `stable-earn` was; Limits says a duty must not run
+  the scripts.
 - **No duty.** The `earn-account` template is gone, with `aave.py`'s duty restart (`row`)
   and step 9. `status` deletes an owner's old `earn-account` duty (it only read), so it
   stops overwriting the synced row, and says so in `old_duty`.
