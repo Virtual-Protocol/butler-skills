@@ -1,0 +1,94 @@
+{
+  "id": "variational-open",
+  "description": "Open one Variational position from the duty's own wallet and hold it; deleting the duty closes it and brings the money home.",
+  "keywords": [
+    "variational",
+    "variational duty",
+    "variational open",
+    "open on variational",
+    "long on variational",
+    "short on variational",
+    "variational position",
+    "hold"
+  ],
+  "triggers": [
+    "timer"
+  ],
+  "keys": [
+    "vo:<duty>:read:<n>",
+    "vo:<duty>:signup:<try>",
+    "vo:<duty>:bridge:<try>",
+    "vo:<duty>:deposit:<try>",
+    "vo:<duty>:open:<try>"
+  ],
+  "params": {
+    "type": "object",
+    "additionalProperties": false,
+    "required": [
+      "MARKET",
+      "SIDE"
+    ],
+    "properties": {
+      "MARKET": {
+        "type": "string",
+        "minLength": 1,
+        "maxLength": 40,
+        "description": "Variational symbol the owner named, e.g. ETH"
+      },
+      "SIDE": {
+        "enum": [
+          "long",
+          "short"
+        ],
+        "description": "long or short, as the owner said"
+      },
+      "LEVERAGE": {
+        "type": "integer",
+        "minimum": 1,
+        "maximum": 5,
+        "default": 1,
+        "description": "1 to 5; 1 unless the owner named one"
+      },
+      "SIZE_USD": {
+        "type": "number",
+        "minimum": 1,
+        "description": "Optional position size in dollars, at most about 90% of fundUsdc x LEVERAGE. Leave it out when the owner names only the money ($5 on ETH): that is fundUsdc"
+      }
+    }
+  },
+  "status": {
+    "starting": "Setting up Variational · check {next}",
+    "checking": "Reading Variational · check {next}",
+    "signing_up": "Signing up on Variational · check {next}",
+    "bridging": "Moving funds to Arbitrum · check {next}",
+    "depositing": "Deposit to Variational · check {next}",
+    "market_closed": "{market} closed now · next try {next}",
+    "opening": "Opening {side} {market} · check {next}",
+    "browser_limit": "Browser limit reached · next try {next}",
+    "unclear": "Checking with Variational · check {next}"
+  },
+  "notes": {
+    "deposited": {
+      "text": "Deposited ${amount} on Variational · fee ${fee}",
+      "kind": "progress"
+    },
+    "opened": {
+      "text": "Opened {side} {market} at {leverage}x · size ${size} · entry ${price} · delete the duty to close it and get the money back",
+      "push": "Variational position open"
+    },
+    "too_small": "${size} is below {market}'s smallest order (${smallest}); delete the duty to get the money back",
+    "too_big": "${size} is more than ${funds} allows at {leverage}x; delete the duty to get the money back",
+    "bad_market": "{market} is not a market on Variational; delete the duty to get the money back",
+    "setup_failed": {
+      "text": "Setup stopped: {why}; delete the duty to get the money back",
+      "push": "Variational duty stopped"
+    },
+    "open_failed": {
+      "text": "Open stopped: {why}; delete the duty to get the money back",
+      "push": "Variational duty stopped"
+    },
+    "needs_auto": "Turn on auto-execute, then resume",
+    "needs_own_wallet": "File it again with a new wallet",
+    "bad_settings": "Cannot run: {why}"
+  }
+}

@@ -1,0 +1,104 @@
+{
+  "id": "ondo-coin-hedge",
+  "description": "Earn the funding Ondo Perps pays shorts, and its rewards, without a price bet: short BTC or ETH on Ondo and hold the same amount of the coin itself in the duty's own wallet.",
+  "keywords": [
+    "basis",
+    "carry",
+    "cash and carry",
+    "coin hedge",
+    "delta neutral",
+    "delta-neutral",
+    "farm",
+    "funding",
+    "funding rate",
+    "hedge",
+    "hedged",
+    "market neutral",
+    "ondo",
+    "ondo perps",
+    "ondo rewards",
+    "ondoperps",
+    "points",
+    "rewards"
+  ],
+  "triggers": [
+    "timer"
+  ],
+  "keys": [
+    "ch:<duty>:setup:bridge:<n>",
+    "ch:<duty>:setup:deposit:<n>",
+    "ch:<duty>:<open|close>:<n>",
+    "order:<duty>:coin:<n>:<attempt>"
+  ],
+  "params": {
+    "type": "object",
+    "additionalProperties": false,
+    "required": [
+      "ONDO_SCRIPTS",
+      "MARKET",
+      "MARGIN_USD"
+    ],
+    "properties": {
+      "ONDO_SCRIPTS": {
+        "type": "string",
+        "minLength": 1,
+        "description": "Full path of the ondoperps-xyz skill's scripts folder: what echo \"${BEVO_SKILLS_DIR:-$HOME/skills}/ondoperps-xyz/scripts\" prints in the chat that files the duty."
+      },
+      "MARKET": {
+        "enum": [
+          "BTC",
+          "ETH"
+        ],
+        "description": "The coin shorted on Ondo and held in the wallet. On Base the wallet holds cbBTC for BTC, and ETH itself for ETH."
+      },
+      "MARGIN_USD": {
+        "type": "number",
+        "minimum": 50,
+        "description": "The owner's own dollars behind the Ondo short, which is opened at 1x: this is also the position's size and the dollars of the coin bought. The funding card is at least 2.1 times this."
+      },
+      "MAX_LOSS_PCT": {
+        "type": "number",
+        "minimum": 0.1,
+        "default": 3,
+        "description": "Close both sides once everything the duty holds is worth this percent less than when it started: funding and every fee counted."
+      },
+      "RUN_DAYS": {
+        "type": "number",
+        "minimum": 0.01,
+        "description": "Optional: close both sides this many days after opening. Without it the hedge is held until an exit or the owner ends it. Fees take about six weeks to earn back."
+      },
+      "FUNDING_WARN_DAYS": {
+        "type": "integer",
+        "minimum": 1,
+        "maximum": 41,
+        "default": 14,
+        "description": "Tell the owner once shorts have paid funding, on balance, over this many days."
+      },
+      "FUNDING_CLOSE_DAYS": {
+        "type": "integer",
+        "minimum": 0,
+        "maximum": 41,
+        "default": 28,
+        "description": "Close both sides once shorts have paid funding, on balance, over this many days. 0 never closes for funding."
+      },
+      "LANGUAGE": {
+        "type": "string",
+        "enum": [
+          "en",
+          "ko",
+          "zh"
+        ],
+        "description": "The language this duty speaks for good: the language of the chat it is filed in (en, ko or zh). Unset, it speaks the owner's app language."
+      }
+    }
+  },
+  "status": {
+    "starting": "Setting up · next check {next}",
+    "funding": "Funding Ondo · next check {next}",
+    "waiting": "Waiting on funding · next check {next}",
+    "opening": "Opening the hedge · next check {next}",
+    "holding": "Funding ${funding} · net ${result} · check {next}",
+    "closing": "Closing both sides · next check {next}",
+    "unclear": "Checking both sides · next check {next}"
+  }
+}

@@ -1,0 +1,206 @@
+---
+name: paradex-trade
+description: Options on Paradex (paradex.trade), only when the owner names Paradex - sell a put for income, buy a call or put, close early, deposit, check, withdraw. No venue named is not this.
+version: 0.1.1
+metadata: {"butler":{"moneyMoving":true,"keywords":["paradex","paradex.trade","paradex options","options on paradex","sell a put on paradex","buy a call on paradex","buy a put on paradex","my paradex account","my paradex positions","paradex balance","free usdc on paradex","deposit to paradex","deposit into paradex","withdraw from paradex","close my paradex option","buy back my paradex put","sell my paradex call back","paradex limit order","cancel my paradex order","paradex rfq","what does paradex list"],"requires":{"bins":["python3","node","bevo-read","bevo-wallet","acp"]},"venue":{"id":"paradex-trade","precheck":["python3","scripts/venue.py","precheck"],"withdraw":["python3","scripts/venue.py","withdraw"]},"portfolio":{"script":"scripts/portfolio.py","site":"https://www.paradex.trade","name":"Paradex","chains":["evm"],"icon":"assets/icon.png"},"templates":["paradex-put-delivery"]}}
+---
+
+## When to use
+
+Only when your owner names **Paradex** (paradex.trade) for options. Options with no venue
+named ("sell an ETH put", "buy a call") are not this skill: run nothing from it, not even a
+read, and ask which venue they want, Paradex being one. Only their answer naming Paradex
+brings you here.
+
+Run every command in place as
+`python3 "${BEVO_SKILLS_DIR:-$HOME/skills}/paradex-trade/scripts/paradex.py" <command>`;
+never write, copy or edit a script, or trim its output. Read a reference only when a step
+names it.
+
+| Ask | First command |
+| --- | --- |
+| "my Paradex account", "my positions", "free USDC on Paradex" | `account`, then `references/account.md` |
+| "what does Paradex list?" | `markets` (`references/helper.md` § Markets); one asset's strikes: `chain --underlying <ASSET>` |
+| "sell an ETH put on Paradex", no amount | `minimum --underlying ETH`, then ask the amount (step 2) |
+| "earn on $500 on Paradex with ETH puts" | `quote` (step 2, `references/selling.md`) |
+| "buy an ETH call on Paradex, up to $200" | `quote --side buy` (step 2, `references/buying.md`) |
+| "sell my call back", "buy back my put" | `account`, then `quote --side close` or `buyback` (step 2) |
+| "at my price", "or better", "cancel my order" | `references/resting.md` |
+| "deposit $20 into Paradex" | `deposit` (step 4), before any other read |
+| "withdraw from Paradex" | `account`, then `withdraw` (step 7) |
+
+**Nothing changes at Paradex without a card the owner signs** (step 8).
+
+Not this skill: covered calls (Paradex holds USDC only), spreads, perps or leverage.
+
+## Before you start
+
+1. **Now or later.** A trade that waits, or may (a condition, time, schedule), is a duty
+   (Duty usage); file nothing in the turn they ask it.
+2. **Which one.** Earning and buying are different promises; never blur them. Selling fits
+   only USDC whose owner would happily buy the asset lower; a no to that ends selling.
+3. **Sizes are in the asset:** say "0.3 ETH", never "contracts", never convert.
+4. **The bad case first, in their words, before any upside number:** selling, from
+   `bad_case.line`; buying, that what it costs is gone.
+5. **One question decides it, after the offer, every time:** selling, the ownership
+   question; buying, the yes to the dollar figure. Nothing is asked before the quote.
+6. **Figures come only from this turn's reads:** never memory, never computed.
+   `bevo-read assets` has none. Paradex settles in cash: never the asset.
+
+### Never file without all four
+
+Before any deposit, open, buy or close, from the owner's words in this chat. One missing:
+ask, and file nothing this turn.
+
+1. **They chose it.** Asset and amount to open; option and size to close. "You pick":
+   Butler does not choose; ask asset, amount, expiry.
+2. **They hold it.** A close is at most `positions`' size. Asked for more: say what they
+   hold and ask. Never shrink it quietly.
+3. **They said yes to the number:** the loss, the floor or the ceiling, with its dollar
+   figure, after the quote. "Buy it" in the ask is not that yes.
+4. **The quote is fresh:** run after their last answer (step 5).
+
+## Procedure
+
+1. [FIXED] Read the account before answering or filing (`references/account.md`):
+
+   ```sh
+   python3 "${BEVO_SKILLS_DIR:-$HOME/skills}/paradex-trade/scripts/paradex.py" account
+   ```
+
+   Give each position's `summary` as written. `error`: unread, not empty. `action:
+   setup`: Butler has no trading key for the account yet; it is set up with their first
+   trade (step 5), or `setup` on their yes. Nothing to read yet: say so.
+
+2. [ADAPT] Quote with the line in the one reference for the intent, and read only that
+   one: a sale or a buy-back, `references/selling.md`; a buy or a sell-back,
+   `references/buying.md`. The strike is a rule or theirs. Selling: puts only, the asset
+   they named, or `screen` and ask (never an APR menu). **No amount from them:** `minimum`
+   and ask the amount; no quote till then. Buying: `call` or `put`, `--budget` the most
+   they'll spend. Closing: instrument and size from `positions`; positive is `--side
+   close`; negative, `--side buyback` with the size positive and `--premium-received` the
+   position's `costUsd` scaled to it. `reasons`: Paradex's limit, as written. `waivable:
+   true`: a safeguard (`references/helper.md`). End an open's first reply with its
+   `others_line` as written, once.
+
+3. [ADAPT] Offer it using **only** quote fields, its `warnings` said as written:
+   - **Fees:** `fee_usd` on its own line, Paradex's; "no Virtuals platform fee", always.
+   - **Sell:** `bad_case` first, then `net_premium_usd`, the lock to `expiry`; `apr_pct`
+     last. Then, on its own: *"Happy to own 0.3 ETH at $1,350 on 25 December?"* A no or a
+     vague answer ends it.
+   - **Buy:** not yield; `cost_line` as written; the ceiling is all they can lose;
+     `breakeven` is where it pays. Get a yes to *"you can lose the whole $41.90"*.
+   - **Close (sell back):** `net_proceeds_usd` against what they paid (`costUsd`). Ask the
+     floor (`min_proceeds_usd` suggested).
+   - **Close (buy back):** `total_cost_usd`, then `result_usd`; it frees `frees`. Ask the
+     ceiling (`max_cost_usd` suggested). Waiting costs nothing.
+
+4. [FIXED] Fund only when they ask, or when `freeForNewPutsUsd` is under
+   `collateral.amount` or `max_cost_usd`: the shortfall + 2% (at most $2), rounded up,
+   **never under $11**. Wallet short: file nothing; ask once for it (`references/venue.md`
+   § Funding).
+
+   ```sh
+   python3 "${BEVO_SKILLS_DIR:-$HOME/skills}/paradex-trade/scripts/paradex.py" deposit --amount <USDC> --idempotency-key <KEY>:deposit
+   ```
+
+   One card from their cash into their own Paradex account through Layerswap, gathered from
+   every chain when needed: never ask or name a chain. Say its `card_line`. Exit
+   2: its reason, nothing filed. `run setup first`: `setup` on their yes, then the deposit.
+   Never ask about gas or an address. Re-read `account` until free USDC covers it.
+
+5. [FIXED] Quote again now, after their last answer. With all four met, run it with that
+   quote's fields and the bound they agreed:
+
+   ```sh
+   python3 "${BEVO_SKILLS_DIR:-$HOME/skills}/paradex-trade/scripts/paradex.py" open --instrument <instrument> --size <size> --min-premium <min_premium_usd> --max-collateral <collateral.amount> --idempotency-key <KEY>:open
+   python3 "${BEVO_SKILLS_DIR:-$HOME/skills}/paradex-trade/scripts/paradex.py" buy --instrument <instrument> --size <size> --max-cost <AGREED_CEILING> --idempotency-key <KEY>:buy
+   python3 "${BEVO_SKILLS_DIR:-$HOME/skills}/paradex-trade/scripts/paradex.py" close --instrument <instrument> --size <size> --min-proceeds <AGREED_FLOOR> --idempotency-key <KEY>:close
+   python3 "${BEVO_SKILLS_DIR:-$HOME/skills}/paradex-trade/scripts/paradex.py" close --instrument <instrument> --size <size> --max-cost <AGREED_CEILING> --idempotency-key <KEY>:close
+   ```
+
+   One bound per close. At their price: `references/resting.md`; by RFQ:
+   `references/rfq.md`. It files the approval card (step 8); the first trade on Paradex
+   adds the trading key's sign-in cards, once. Say its `card_line`.
+
+6. [FIXED] It trades the moment they approve and sends them the outcome; never poll.
+   Asked later, run **the same command again** for the fill, maybe partial: `filled_size`
+   (0: none), `avg_price`, open `net_usd` and `collateral`, buy `total_cost_usd`, close
+   `net_usd` or `total_cost_usd`; fees `venue_fee_usd`, and `platform_fee_usd` 0 (no
+   Virtuals platform fee). `resting`: on the book. Exit 2: nothing traded; its reason as
+   written. Exit 3: it may have traded: never re-run; read step 1, tell them.
+
+7. [FIXED] Withdraw only when asked, only free USDC: `--amount` at most this turn's
+   `freeForNewPutsUsd`, or `--all` for all of it ("everything", "all my money"); never
+   both. It lands in their wallet on Base, usually within a minute, less a few cents to
+   Layerswap (say so first); at most 951 USDC each time (`--all` over it answers
+   `left_usdc`: a second `--all`, new key, once it lands):
+
+   ```sh
+   python3 "${BEVO_SKILLS_DIR:-$HOME/skills}/paradex-trade/scripts/paradex.py" withdraw --amount <USDC> --idempotency-key <KEY>:withdraw
+   python3 "${BEVO_SKILLS_DIR:-$HOME/skills}/paradex-trade/scripts/paradex.py" withdraw --all --idempotency-key <KEY>:withdraw
+   ```
+
+   One card from their wallet signs the withdrawal's transaction; it goes the moment it is
+   approved.
+
+8. [FIXED] The approval card. Steps 5 and 7 and `cancel` answer `waiting_for`: nothing has
+   happened yet. Say its `card_line`: the card shows exactly what will be done, and lapses
+   in about 25 minutes. A background run carries it out the moment they approve and tells
+   them; never file it again to find out. Rejected or lapsed: nothing happened; say so.
+
+### Another wallet
+
+Cards are the main wallet's. `--wallet <label>` on `cancel`, `close`, `withdraw` files them
+for a free Butler wallet; a duty's wallet is refused: its teardown empties it. Reads:
+`account --wallet <address>`. See `references/account.md` § A duty's own wallet.
+
+### Portfolio
+
+`scripts/portfolio.py` is Butler's Platforms sync, never chat: in chat it is `account`. It
+returns expiry notices: a heads-up within a day, the outcome once settled; never from orders.
+A duty's `REPORTS_OWN_POSITIONS` or `REPORTS_POSITIONS` silences them.
+
+### Duty usage
+
+In the turn a trade's card is filed, unasked: `duty_list`, settling old `options-*`
+duties first (`references/duty.md` § Old options duties). Only if they asked in step 3 to own
+the asset after a confirmed sale: `paradex-put-delivery`, `REPORTS_POSITIONS` `[INSTRUMENT]`
+(`references/selling.md`), when `recipe_search` finds it; `PARADEX_SCRIPTS` is what
+`echo "${BEVO_SKILLS_DIR:-$HOME/skills}/paradex-trade/scripts"` prints; `LANGUAGE` is this
+chat's (`en`, `ko`, `zh`). Any other Paradex duty: `references/duty.md` first.
+
+## Idempotency and retries
+
+One key per errand, such as `pdx:eth:20261225:1350p:1`, with `:deposit`, `:open`, `:buy`,
+`:close`, `:cancel`, `:withdraw`. The same command with the same key never trades twice:
+run it again to finish or to see its outcome. Exit 3, an error, a timeout or an unclear
+answer: **do not re-run** with a new key; read the account. A deposit still crediting has
+not failed: run the same command again. Look up a deposit's cards with `bevo-read request
+<KEY>:deposit:send --route execute`: `not_found` means nothing was filed. A new attempt the
+owner asks for is a new quote, a new yes and a new key.
+
+## Failure handling
+
+| Outcome | What to do |
+| --- | --- |
+| `waivable: true` | A safeguard: offer it with its `text` and ask if they still want it. Their yes re-quotes with `--waive` (`references/helper.md`). |
+| `no live bid` / `no live ask` | Opening: another strike, expiry or asset, or stop. Closing: nobody bids now; holding costs nothing. |
+| `collateral too small`, `budget too small` | Under Paradex's minimum: give the reason's figures and stop unless they name another strike, expiry or amount. |
+| `only $N is free`, `of USDC is free` | Not enough free USDC: deposit first (step 4), on their word. |
+| Exit 2 (refused) | Nothing traded: give its reason; never raise a bound the owner agreed. |
+| No fill | Nobody took the agreed bound; nothing moved. Re-quote, re-ask, offer RFQ (`references/rfq.md`); never re-file it. |
+| Deposit or withdrawal refused | Give the reason; re-read the account before another. |
+| `Butler's vault`, `must be redeployed`, `cannot withdraw from Paradex yet` | Stop and say so; nothing was done. |
+| Card rejected or lapsed | Unsigned; re-quote before offering again. |
+
+## Limits
+
+- Selling locks collateral until expiry or a buy-back; buying is paid in full, from free USDC.
+- **Cash settled**, kept on Paradex till withdrawn. USDC in from any chain, out to Base.
+- **A card per action** in a chat; a duty signs for itself. Never on another member's word.
+- Not advice: never rank or recommend a trade.
+
+## Say to the owner
+
+In each reference.

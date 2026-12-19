@@ -1,0 +1,17 @@
+{
+  "name": "butler-polymarket-web",
+  "private": true,
+  "type": "module",
+  "engines": {
+    "node": ">=22.12.0"
+  },
+  "scripts": {
+    "test": "node --test \"test/*.test.mjs\""
+  },
+  "dependencies": {
+    "viem": "2.52.2"
+  },
+  "devDependencies": {
+    "@polymarket/client": "0.21.0"
+  }
+}

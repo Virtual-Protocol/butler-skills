@@ -1,0 +1,2971 @@
+{
+  "schemaVersion": 3,
+  "generatedAt": "2026-12-19T08:29:03Z",
+  "templates": [
+    {
+      "name": "aster-trade",
+      "version": "0.2.1",
+      "description": "Trade one Aster market: open now or once the price passes a level, let Aster close it at a target or stop (or after a set time), and repeat up to a set number of trades.",
+      "keywords": [
+        "buy below",
+        "buy the dip",
+        "close after",
+        "close at",
+        "entry price",
+        "long",
+        "aster",
+        "aster dex",
+        "aster futures",
+        "aster trade",
+        "asterdex",
+        "perp",
+        "perps",
+        "repeat",
+        "sell above",
+        "short",
+        "stop loss",
+        "take profit",
+        "trades"
+      ],
+      "triggers": [
+        "timer"
+      ],
+      "keys": [
+        "at:<duty>:setup:0:<wallet>:bridge:<n>",
+        "at:<duty>:setup:0:<wallet>:deposit:<n>",
+        "at:<duty>:open:<n>",
+        "at:<duty>:close:<n>"
+      ],
+      "source": {
+        "repo": "Virtual-Protocol/butler-skills",
+        "ref": "main",
+        "commit": "3b419bc3395ad89d8fbc232c8df4f78ac909f74f",
+        "path": "skills/aster-dex/templates/aster-trade"
+      },
+      "files": [
+        {
+          "path": "recipe.json",
+          "sha256": "a474b5aeec47bddaa386adcb95b0cddb182d2413d1da8590a682fd6556de3aad",
+          "bytes": 5748
+        },
+        {
+          "path": "duty.py",
+          "sha256": "2a0dc9a0bdbb1b791064e469b1d673d05119761e5dde85dada7bcbc90bed3991",
+          "bytes": 15125
+        },
+        {
+          "path": "README.md",
+          "sha256": "4aaa45f7a627ee2acd2bd69236f0070e74ba15c57950481be2391a81d18e25ed",
+          "bytes": 3953
+        }
+      ]
+    },
+    {
+      "name": "copytrade",
+      "version": 17,
+      "description": "Copy another trader's moves, on your own size.",
+      "descriptionI18n": {
+        "ko": "\ub2e4\ub978 \ud2b8\ub808\uc774\ub354\uc758 \ub9e4\ub9e4\ub97c \ub530\ub77c \ud574\uc694. \uaddc\ubaa8\ub294 \ub0b4\uac00 \uc815\ud574\uc694.",
+        "zh": "\u8ddf\u968f\u53e6\u4e00\u4f4d\u4ea4\u6613\u8005\u7684\u64cd\u4f5c\uff0c\u6309\u4f60\u81ea\u5df1\u7684\u4ed3\u4f4d\u5927\u5c0f\u4e0b\u5355\u3002"
+      },
+      "keywords": [
+        "copy",
+        "copytrade",
+        "mirror",
+        "follow",
+        "leader",
+        "trader",
+        "wallet"
+      ],
+      "triggers": [
+        "trade"
+      ],
+      "keys": [
+        "copy:<duty>:trade:<eventId>",
+        "copy:<duty>:perp-open:<eventId>",
+        "copy:<duty>:perp-close:<eventId>",
+        "copy:<duty>:stock-buy:<eventId>",
+        "copy:<duty>:stock-sell:<eventId>"
+      ],
+      "source": {
+        "repo": "Virtual-Protocol/butler-skills",
+        "ref": "main",
+        "commit": "3b419bc3395ad89d8fbc232c8df4f78ac909f74f",
+        "path": "templates/copytrade"
+      },
+      "files": [
+        {
+          "path": "recipe.json",
+          "sha256": "987d0cefcb1a144696ceaf44eec30d4a22cd8f4e1bd31037963394fdaaa3d424",
+          "bytes": 4118
+        },
+        {
+          "path": "duty.py",
+          "sha256": "ba199574e2f0aa9e98de293183841bbeab9f9021e2694ec4ca7febef4175248b",
+          "bytes": 50530
+        },
+        {
+          "path": "README.md",
+          "sha256": "94f55f1cd2cc048fe67be1683625de17725e64eebdb19d391d4abed63db0529e",
+          "bytes": 4004
+        }
+      ]
+    },
+    {
+      "name": "dca",
+      "version": 16,
+      "description": "Buy a fixed dollar amount of one token or tokenized stock on a schedule, optionally stopping after a set number of buys.",
+      "descriptionI18n": {
+        "ko": "\uc815\ud574\uc9c4 \uc77c\uc815\uc5d0 \ub530\ub77c \ud1a0\ud070\uc774\ub098 \ud1a0\ud070\ud654\ub41c \uc8fc\uc2dd \ud558\ub098\ub97c \uc77c\uc815 \uae08\uc561\uc529 \ub9e4\uc218\ud558\uace0, \uc6d0\ud558\uba74 \uc815\ud55c \ud69f\uc218\ub9cc\ud07c \ub9e4\uc218\ud55c \ub4a4 \uba48\ucdb0\uc694.",
+        "zh": "\u6309\u8ba1\u5212\u7528\u56fa\u5b9a\u91d1\u989d\u4e70\u5165\u4e00\u79cd\u4ee3\u5e01\u6216\u4ee3\u5e01\u5316\u80a1\u7968\uff0c\u4e5f\u53ef\u4ee5\u5728\u4e70\u591f\u8bbe\u5b9a\u7684\u6b21\u6570\u540e\u505c\u6b62\u3002"
+      },
+      "keywords": [
+        "dca",
+        "average",
+        "averaging",
+        "schedule",
+        "recurring",
+        "buy",
+        "daily",
+        "weekly",
+        "stock",
+        "times",
+        "repeat",
+        "count"
+      ],
+      "triggers": [
+        "timer"
+      ],
+      "keys": [
+        "buy:<duty>:slot:<slot>"
+      ],
+      "source": {
+        "repo": "Virtual-Protocol/butler-skills",
+        "ref": "main",
+        "commit": "3b419bc3395ad89d8fbc232c8df4f78ac909f74f",
+        "path": "templates/dca"
+      },
+      "files": [
+        {
+          "path": "recipe.json",
+          "sha256": "640db4e2009bd9c3a36428fea007a64bbed8e01561b12450d5ef50c6480e3e77",
+          "bytes": 5404
+        },
+        {
+          "path": "duty.py",
+          "sha256": "356837a4e7273485ed18c141cd38db5298032a8ad8571c404c6fd5270ec75ebc",
+          "bytes": 23506
+        },
+        {
+          "path": "README.md",
+          "sha256": "0fe7d79164642c76ebf4c760cf12c15ddd3c7c54fbcff65c4cef19d035632a97",
+          "bytes": 4170
+        }
+      ]
+    },
+    {
+      "name": "derive-order-manager",
+      "version": "0.2.0",
+      "description": "Work one Derive options order from its own wallet for a better price than filling at once: take a maker who saves half the spread, rest at the mark, never past the worst price agreed.",
+      "keywords": [
+        "better price",
+        "derive",
+        "fill",
+        "limit order",
+        "mark price",
+        "options order",
+        "order manager",
+        "post-only",
+        "rfq",
+        "spread",
+        "work the order"
+      ],
+      "triggers": [
+        "timer"
+      ],
+      "keys": [
+        "om:<duty>:<order>:<n>:<op>",
+        "om:<duty>:<order>:deposit:<n>"
+      ],
+      "source": {
+        "repo": "Virtual-Protocol/butler-skills",
+        "ref": "main",
+        "commit": "3b419bc3395ad89d8fbc232c8df4f78ac909f74f",
+        "path": "skills/derive-xyz/templates/derive-order-manager"
+      },
+      "files": [
+        {
+          "path": "recipe.json",
+          "sha256": "c578ed6b7c86702510131e8ceff8ce7a18c2d3cc72e44a9e9fdf4a37a50a8367",
+          "bytes": 6146
+        },
+        {
+          "path": "duty.py",
+          "sha256": "e6a22db76e6e4f3585a26446e1b46fb568d808a4e3f1bf8ebb49266d7ba4571d",
+          "bytes": 50905
+        },
+        {
+          "path": "README.md",
+          "sha256": "7b1c8d47f36e7df9402173f8654ec298a7d0a71e30402b2bd25a66814494e499",
+          "bytes": 3594
+        }
+      ]
+    },
+    {
+      "name": "derive-put-delivery",
+      "version": "0.2.0",
+      "description": "Watch one sold Derive put to expiry and, if it is assigned, buy the asset it agreed to buy.",
+      "keywords": [
+        "assigned",
+        "buy the dip",
+        "cash secured put",
+        "delivery",
+        "derive",
+        "derive options",
+        "expiry",
+        "own the asset",
+        "put option",
+        "settlement",
+        "yield note"
+      ],
+      "triggers": [
+        "timer"
+      ],
+      "keys": [
+        "note:<duty>:deliver"
+      ],
+      "source": {
+        "repo": "Virtual-Protocol/butler-skills",
+        "ref": "main",
+        "commit": "3b419bc3395ad89d8fbc232c8df4f78ac909f74f",
+        "path": "skills/derive-xyz/templates/derive-put-delivery"
+      },
+      "files": [
+        {
+          "path": "recipe.json",
+          "sha256": "ff3e820ba243354ccb413c806f4184f2a72fb729c217751267a48b4cdaeb84bd",
+          "bytes": 3968
+        },
+        {
+          "path": "duty.py",
+          "sha256": "a6a771b5d07c8bf3729aecd0652bdbc1e219829ca932989801a29299bcd6836e",
+          "bytes": 33536
+        },
+        {
+          "path": "README.md",
+          "sha256": "cf5d18a73d4caec9f645a7e0fde8fd7331091620d7ce1d107bf379ca820e39f2",
+          "bytes": 3466
+        }
+      ]
+    },
+    {
+      "name": "index-rebalance",
+      "version": 2,
+      "description": "Hold a basket of tokens at target weights: sell what has run ahead into USDC and buy what has lagged whenever any leg drifts out of band.",
+      "descriptionI18n": {
+        "ko": "\ubaa9\ud45c \ube44\uc911\uc5d0 \ub9de\ucdb0 \ud1a0\ud070 \ubc14\uc2a4\ucf13\uc744 \ubcf4\uc720\ud574\uc694: \uc5b4\ub290 \uc885\ubaa9\uc774\ub4e0 \ubc94\uc704\ub97c \ubc97\uc5b4\ub098\uba74 \uc55e\uc11c\uac04 \uac83\uc740 USDC\ub85c \ub9e4\ub3c4\ud558\uace0 \ub4a4\ucc98\uc9c4 \uac83\uc740 \ub9e4\uc218\ud574\uc694.",
+        "zh": "\u6309\u76ee\u6807\u6743\u91cd\u6301\u6709\u4e00\u7bee\u5b50\u4ee3\u5e01\uff1a\u4efb\u4e00\u6210\u5206\u504f\u79bb\u533a\u95f4\u65f6\uff0c\u5356\u51fa\u6da8\u5e45\u9886\u5148\u7684\u6362\u6210 USDC\uff0c\u4e70\u5165\u843d\u540e\u7684\u3002"
+      },
+      "keywords": [
+        "index",
+        "basket",
+        "rebalance",
+        "weights",
+        "portfolio",
+        "equal weight",
+        "drift"
+      ],
+      "triggers": [
+        "timer"
+      ],
+      "keys": [
+        "index:<duty>:seed:<leg>",
+        "index:<duty>:<slot>:sell:<leg>",
+        "index:<duty>:<slot>:buy:<leg>"
+      ],
+      "source": {
+        "repo": "Virtual-Protocol/butler-skills",
+        "ref": "main",
+        "commit": "3b419bc3395ad89d8fbc232c8df4f78ac909f74f",
+        "path": "templates/index-rebalance"
+      },
+      "files": [
+        {
+          "path": "recipe.json",
+          "sha256": "dc426912e94fd566eed8698061193d173c3048e6dee73402106f9394b4184ec9",
+          "bytes": 3861
+        },
+        {
+          "path": "duty.py",
+          "sha256": "c0741acd4c1cf2b67c240985e4081be57fee6efad85f75bc9f68d09ccb776763",
+          "bytes": 18688
+        },
+        {
+          "path": "README.md",
+          "sha256": "604103eebdb661c2a3f65d0ea03c18fc90a5fc098a4c6479a6c6cb2a3c1dc2b1",
+          "bytes": 2675
+        }
+      ]
+    },
+    {
+      "name": "ondo-coin-hedge",
+      "version": "0.6.0",
+      "description": "Earn the funding Ondo Perps pays shorts, and its rewards, without a price bet: short BTC or ETH on Ondo and hold the same amount of the coin itself in the duty's own wallet.",
+      "keywords": [
+        "basis",
+        "carry",
+        "cash and carry",
+        "coin hedge",
+        "delta neutral",
+        "delta-neutral",
+        "farm",
+        "funding",
+        "funding rate",
+        "hedge",
+        "hedged",
+        "market neutral",
+        "ondo",
+        "ondo perps",
+        "ondo rewards",
+        "ondoperps",
+        "points",
+        "rewards"
+      ],
+      "triggers": [
+        "timer"
+      ],
+      "keys": [
+        "ch:<duty>:setup:bridge:<n>",
+        "ch:<duty>:setup:deposit:<n>",
+        "ch:<duty>:<open|close>:<n>",
+        "order:<duty>:coin:<n>:<attempt>"
+      ],
+      "source": {
+        "repo": "Virtual-Protocol/butler-skills",
+        "ref": "main",
+        "commit": "3b419bc3395ad89d8fbc232c8df4f78ac909f74f",
+        "path": "skills/ondoperps-xyz/templates/ondo-coin-hedge"
+      },
+      "files": [
+        {
+          "path": "recipe.json",
+          "sha256": "2ab4284814816db35b6f79cc5a4c222915e332776a2859586825f042d65b8339",
+          "bytes": 3454
+        },
+        {
+          "path": "duty.py",
+          "sha256": "8ccbdffbb8ac69c9d2e64efff9dde8038c4dc94272a0fe0f21c264c25c453166",
+          "bytes": 37107
+        },
+        {
+          "path": "README.md",
+          "sha256": "f4115701f91ee053f329806c6f9b4636e0b94d22383584b257e64825d84f8941",
+          "bytes": 4125
+        }
+      ]
+    },
+    {
+      "name": "ondo-delta-neutral",
+      "version": "0.6.0",
+      "description": "Farm Ondo Perps rewards without a price bet: hold BTC or ETH on Ondo and the same size the other way on Hyperliquid, from the duty's own wallet.",
+      "keywords": [
+        "delta neutral",
+        "delta-neutral",
+        "farm",
+        "funding",
+        "hedge",
+        "hedged",
+        "hyperliquid",
+        "market neutral",
+        "ondo",
+        "ondo perps",
+        "ondo rewards",
+        "ondoperps",
+        "points",
+        "rewards"
+      ],
+      "triggers": [
+        "timer"
+      ],
+      "keys": [
+        "dn:<duty>:setup:bridge:<n>",
+        "dn:<duty>:setup:deposit:<n>",
+        "dn:<duty>:<open|close>:<n>",
+        "order:<duty>:fund:<attempt>",
+        "order:<duty>:hedge:<n>:<attempt>"
+      ],
+      "source": {
+        "repo": "Virtual-Protocol/butler-skills",
+        "ref": "main",
+        "commit": "3b419bc3395ad89d8fbc232c8df4f78ac909f74f",
+        "path": "skills/ondoperps-xyz/templates/ondo-delta-neutral"
+      },
+      "files": [
+        {
+          "path": "recipe.json",
+          "sha256": "94fffd009530cd6edbe78375514bd9002108105d3250898c64b7a8a346e5ef07",
+          "bytes": 3220
+        },
+        {
+          "path": "duty.py",
+          "sha256": "aec1838b317021a8d2d52c5d8c8ee707a3edcffc76860cb3a64bbe4d5365bf49",
+          "bytes": 27439
+        },
+        {
+          "path": "README.md",
+          "sha256": "9ea83e3dc590483c620a3035d2d4b392aa68a3516aa192cd54ec22309aeaf553",
+          "bytes": 3241
+        }
+      ]
+    },
+    {
+      "name": "ondo-trade",
+      "version": "0.6.0",
+      "description": "Trade one Ondo Perps market: open now or once the price passes a level, let Ondo close it at a target or stop (or after a set time), and repeat up to a set number of trades.",
+      "keywords": [
+        "buy below",
+        "buy the dip",
+        "close after",
+        "close at",
+        "entry price",
+        "long",
+        "ondo",
+        "ondo perps",
+        "ondo trade",
+        "ondoperps",
+        "perp",
+        "perps",
+        "repeat",
+        "sell above",
+        "short",
+        "stop loss",
+        "take profit",
+        "trades"
+      ],
+      "triggers": [
+        "timer"
+      ],
+      "keys": [
+        "ot:<duty>:setup:0:deposit:<n>",
+        "ot:<duty>:open:<n>",
+        "ot:<duty>:close:<n>"
+      ],
+      "source": {
+        "repo": "Virtual-Protocol/butler-skills",
+        "ref": "main",
+        "commit": "3b419bc3395ad89d8fbc232c8df4f78ac909f74f",
+        "path": "skills/ondoperps-xyz/templates/ondo-trade"
+      },
+      "files": [
+        {
+          "path": "recipe.json",
+          "sha256": "cdc81dbcedc162fd24701f5ee376d23e75aeb2b382eb2e44848aae6df3adec11",
+          "bytes": 4754
+        },
+        {
+          "path": "duty.py",
+          "sha256": "c6d8df1a6fa1c8ad954228599ff807410b3e416d9bb5914803854f93cad1b4d9",
+          "bytes": 23032
+        },
+        {
+          "path": "README.md",
+          "sha256": "a2c472e87d957dc67af71240901bb4f5d06dea56a6a21a4155493e3c914d2ab5",
+          "bytes": 4353
+        }
+      ]
+    },
+    {
+      "name": "options-order-manager",
+      "version": 2,
+      "description": "Work one Derive options order from its own wallet for a better price than filling at once: take a maker who saves half the spread, rest at the mark, never past the worst price agreed.",
+      "descriptionI18n": {
+        "ko": "Derive \uc635\uc158 \uc8fc\ubb38 \ud558\ub098\ub97c \uc790\uccb4 \uc9c0\uac11\uc5d0\uc11c \ucc98\ub9ac\ud574 \ubc14\ub85c \uccb4\uacb0\ud558\ub294 \uac83\ubcf4\ub2e4 \uc88b\uc740 \uac00\uaca9\uc744 \ub178\ub824\uc694: \uc2a4\ud504\ub808\ub4dc\uc758 \uc808\ubc18\uc744 \uc544\uaef4 \uc8fc\ub294 \ub9c8\ucf13 \uba54\uc774\ucee4 \ud638\uac00\ub97c \ubc1b\uac70\ub098 \ub9c8\ud06c \uac00\uaca9\uc5d0 \ub300\uae30 \uc8fc\ubb38\uc744 \uac78\uace0, \ud569\uc758\ud55c \ucd5c\uc545\uc758 \uac00\uaca9\uc740 \uc808\ub300 \ub118\uc9c0 \uc54a\uc544\uc694.",
+        "zh": "\u7528\u81ea\u5df1\u7684\u94b1\u5305\u6267\u884c\u4e00\u7b14 Derive \u671f\u6743\u8ba2\u5355\uff0c\u4e89\u53d6\u6bd4\u7acb\u5373\u6210\u4ea4\u66f4\u597d\u7684\u4ef7\u683c\uff1a\u63a5\u53d7\u80fd\u7701\u4e0b\u4e00\u534a\u4ef7\u5dee\u7684\u505a\u5e02\u5546\u62a5\u4ef7\uff0c\u6216\u4ee5\u6807\u8bb0\u4ef7\u683c\u6302\u5355\uff0c\u7edd\u4e0d\u8d85\u8fc7\u4f60\u540c\u610f\u7684\u6700\u5dee\u4ef7\u683c\u3002"
+      },
+      "keywords": [
+        "better price",
+        "derive",
+        "fill",
+        "limit order",
+        "mark price",
+        "options order",
+        "order manager",
+        "post-only",
+        "rfq",
+        "spread",
+        "work the order"
+      ],
+      "triggers": [
+        "timer"
+      ],
+      "keys": [
+        "om:<duty>:<order>:<n>:<op>",
+        "om:<duty>:<order>:deposit:<n>",
+        "om:<duty>:<order>:withdraw:<n>",
+        "om:<duty>:<order>:home:<n>:<chain>"
+      ],
+      "source": {
+        "repo": "Virtual-Protocol/butler-skills",
+        "ref": "main",
+        "commit": "3b419bc3395ad89d8fbc232c8df4f78ac909f74f",
+        "path": "templates/options-order-manager"
+      },
+      "files": [
+        {
+          "path": "recipe.json",
+          "sha256": "91bd944c4ac2a474c6ee83655dd802802ade4045425656773487d8721563ede2",
+          "bytes": 5935
+        },
+        {
+          "path": "duty.py",
+          "sha256": "e30a35326b786ada5fa11a50dc2828823145c965fa1dcfd4c8ccf04686f68427",
+          "bytes": 41355
+        },
+        {
+          "path": "README.md",
+          "sha256": "5769aef64ac6917a5dc8e3461cb6e7a7c17719461c3fa8fa7ab84f24a615dce8",
+          "bytes": 4589
+        }
+      ]
+    },
+    {
+      "name": "options-put-delivery",
+      "version": 1,
+      "description": "Watch one sold Derive or Paradex put to expiry and, if it is assigned, buy the asset it agreed to buy.",
+      "descriptionI18n": {
+        "ko": "\ub9e4\ub3c4\ud55c Derive \ub610\ub294 Paradex \ud48b \ud558\ub098\ub97c \ub9cc\uae30\uae4c\uc9c0 \uc9c0\ucf1c\ubcf4\uace0 \ubc30\uc815\ub418\uba74 \uc57d\uc18d\ud55c \uc790\uc0b0\uc744 \ub9e4\uc218\ud574\uc694.",
+        "zh": "\u8ddf\u8e2a\u4e00\u7b14\u5356\u51fa\u7684 Derive \u6216 Paradex \u770b\u8dcc\u671f\u6743\u76f4\u5230\u5230\u671f\uff0c\u82e5\u88ab\u884c\u6743\uff0c\u4e70\u5165\u5176\u7ea6\u5b9a\u7684\u8d44\u4ea7\u3002"
+      },
+      "keywords": [
+        "assigned",
+        "buy the dip",
+        "cash secured put",
+        "delivery",
+        "derive",
+        "expiry",
+        "own the asset",
+        "paradex",
+        "put option",
+        "settlement",
+        "yield note"
+      ],
+      "triggers": [
+        "timer"
+      ],
+      "keys": [
+        "note:<duty>:deliver"
+      ],
+      "source": {
+        "repo": "Virtual-Protocol/butler-skills",
+        "ref": "main",
+        "commit": "3b419bc3395ad89d8fbc232c8df4f78ac909f74f",
+        "path": "templates/options-put-delivery"
+      },
+      "files": [
+        {
+          "path": "recipe.json",
+          "sha256": "aa54ea07bce30f70e55100ed117550f213471568b237ec58af8b26dafd0256bd",
+          "bytes": 3499
+        },
+        {
+          "path": "duty.py",
+          "sha256": "97815057d1c17be5f420f820fb22a0360677463d1f347c6c4910509389f10682",
+          "bytes": 17366
+        },
+        {
+          "path": "README.md",
+          "sha256": "7262de1f20367339fcdf18e366e9a629d11f6fb3ca553238757614d9cc0adea9",
+          "bytes": 2990
+        }
+      ]
+    },
+    {
+      "name": "outcome-bet",
+      "version": "2.9.0",
+      "description": "Place one Outcome.xyz bet: buy one side of a market at the best ask, then finish.",
+      "descriptionI18n": {
+        "ko": "Outcome.xyz \ub9c8\ucf13\uc5d0\uc11c \ud55c\ucabd\uc744 \ucd5c\uc6b0\uc120 \ub9e4\ub3c4\uac00\ub85c \ud55c \ubc88 \uc0ac\uace0, \uccb4\uacb0\ub418\uba74 \ub05d\ub098\uc694.",
+        "zh": "\u5728 Outcome.xyz \u5e02\u573a\u6309\u5f53\u524d\u6700\u4f18\u5356\u4ef7\u4e70\u5165\u4e00\u8fb9\u4e00\u6b21\uff0c\u6210\u4ea4\u540e\u5373\u7ed3\u675f\u3002"
+      },
+      "keywords": [
+        "outcome",
+        "outcome.xyz",
+        "outcome-xyz",
+        "prediction market",
+        "bet",
+        "hip-4",
+        "yes",
+        "no"
+      ],
+      "triggers": [
+        "timer"
+      ],
+      "keys": [
+        "outcome-bet:<duty>:<n>"
+      ],
+      "source": {
+        "repo": "Virtual-Protocol/butler-skills",
+        "ref": "main",
+        "commit": "3b419bc3395ad89d8fbc232c8df4f78ac909f74f",
+        "path": "skills/outcome-xyz/templates/outcome-bet"
+      },
+      "files": [
+        {
+          "path": "recipe.json",
+          "sha256": "32b15282d3938123a5f552d6e0e498838ff47088dadf8e43439633ee12cd0684",
+          "bytes": 2618
+        },
+        {
+          "path": "duty.py",
+          "sha256": "cc933b497ad97c949ba667c1224c8da18cd997a5752c14a0d5b5132d61a5f0c9",
+          "bytes": 5790
+        },
+        {
+          "path": "README.md",
+          "sha256": "3f04b0bb60391f32747983686150ced7bbe483f960cf08f35a8dfa931ea9f082",
+          "bytes": 2252
+        }
+      ]
+    },
+    {
+      "name": "papertrade-farm",
+      "version": "2.4.1",
+      "description": "Farm PAPER on Papertrade: hold a long and a short, close both on a set move, repeat until a loss budget is spent. Runs on the main wallet when Butler signs for it, so PAPER lands there.",
+      "descriptionI18n": {
+        "ko": "Papertrade\uc5d0\uc11c PAPER\ub97c \ud30c\ubc0d\ud574\uc694: \ub871\uacfc \uc20f\uc744 \ud558\ub098\uc529 \ub4e4\uace0, \uac00\uaca9\uc774 \uc815\ud55c \ub9cc\ud07c \uc6c0\uc9c1\uc774\uba74 \ub458 \ub2e4 \uccad\uc0b0\ud558\uace0, \uc815\ud574 \ub454 \uc190\uc2e4 \ud55c\ub3c4\ub97c \ub2e4 \uc4f8 \ub54c\uae4c\uc9c0 \ubc18\ubcf5\ud574\uc694.",
+        "zh": "\u5728 Papertrade \u4e0a\u6316 PAPER\uff1a\u540c\u65f6\u6301\u6709\u4e00\u7b14\u591a\u5355\u548c\u4e00\u7b14\u7a7a\u5355\uff0c\u4ef7\u683c\u53d8\u52a8\u8fbe\u5230\u8bbe\u5b9a\u5e45\u5ea6\u65f6\u4e24\u8fb9\u4e00\u8d77\u5e73\u4ed3\uff0c\u5faa\u73af\u5f80\u590d\uff0c\u76f4\u5230\u8bbe\u5b9a\u7684\u4e8f\u635f\u989d\u5ea6\u7528\u5b8c\u3002"
+      },
+      "keywords": [
+        "papertrade",
+        "paper",
+        "farm",
+        "farm paper",
+        "papertrade farm",
+        "mint paper"
+      ],
+      "triggers": [
+        "timer"
+      ],
+      "keys": [
+        "pf:<duty>:setup:0:<wallet>:deposit:<n>",
+        "pf:<duty>:setup:0:<wallet>:register:<n>",
+        "pf:<duty>:open:<n>",
+        "pf:<duty>:close:<n>",
+        "pf:<duty>:stake:<n>"
+      ],
+      "source": {
+        "repo": "Virtual-Protocol/butler-skills",
+        "ref": "main",
+        "commit": "3b419bc3395ad89d8fbc232c8df4f78ac909f74f",
+        "path": "skills/papertrade-xyz/templates/papertrade-farm"
+      },
+      "files": [
+        {
+          "path": "recipe.json",
+          "sha256": "9d074db17d248e4cfaebeab5e36219021f4a71c8b01214772dc7ae541e88edce",
+          "bytes": 5973
+        },
+        {
+          "path": "duty.py",
+          "sha256": "e25ef65585e089d5a8df42f2fdbd28d330ddcc50b8c8b438e228f98eb0029f8d",
+          "bytes": 18122
+        },
+        {
+          "path": "README.md",
+          "sha256": "cf679dab9ab675d9b12fe98b532959c1b4807098e48745811d92ac82543a2109",
+          "bytes": 3993
+        }
+      ]
+    },
+    {
+      "name": "papertrade-trade",
+      "version": "2.4.1",
+      "description": "Trade one Papertrade market from the duty's own wallet: open now or once the price passes a level, close at a target, a stop or after a set time, and repeat up to a set number of trades.",
+      "keywords": [
+        "papertrade",
+        "papertrade.xyz",
+        "papertrade trade",
+        "long",
+        "short",
+        "buy the dip",
+        "buy below",
+        "sell above",
+        "entry price",
+        "take profit",
+        "stop loss",
+        "close at",
+        "close after",
+        "repeat",
+        "trades",
+        "1000x",
+        "perp"
+      ],
+      "triggers": [
+        "timer"
+      ],
+      "keys": [
+        "pt:<duty>:setup:0:<wallet>:deposit:<n>",
+        "pt:<duty>:setup:0:<wallet>:register:<n>",
+        "pt:<duty>:open:<n>",
+        "pt:<duty>:close:<n>"
+      ],
+      "source": {
+        "repo": "Virtual-Protocol/butler-skills",
+        "ref": "main",
+        "commit": "3b419bc3395ad89d8fbc232c8df4f78ac909f74f",
+        "path": "skills/papertrade-xyz/templates/papertrade-trade"
+      },
+      "files": [
+        {
+          "path": "recipe.json",
+          "sha256": "4b12d73be264b68996a042a8a96cab1850124fc9182dd879709aefb6f18793a2",
+          "bytes": 5855
+        },
+        {
+          "path": "duty.py",
+          "sha256": "eb7a0a56e1ad03f5d8fad5087144f4ff4fd1ffceccc17c066a39958adbb873fd",
+          "bytes": 14280
+        },
+        {
+          "path": "README.md",
+          "sha256": "c7c90d676923ef359ad704b3b4715c4f0639f0b2b3ee108e5d5c05d28d2b254a",
+          "bytes": 4095
+        }
+      ]
+    },
+    {
+      "name": "paradex-put-delivery",
+      "version": "0.1.1",
+      "description": "Watch one sold Paradex put to expiry and, if it is assigned, buy the asset it agreed to buy.",
+      "keywords": [
+        "assigned",
+        "buy the dip",
+        "cash secured put",
+        "delivery",
+        "paradex",
+        "paradex options",
+        "expiry",
+        "own the asset",
+        "put option",
+        "settlement",
+        "yield note"
+      ],
+      "triggers": [
+        "timer"
+      ],
+      "keys": [
+        "note:<duty>:deliver"
+      ],
+      "source": {
+        "repo": "Virtual-Protocol/butler-skills",
+        "ref": "main",
+        "commit": "3b419bc3395ad89d8fbc232c8df4f78ac909f74f",
+        "path": "skills/paradex-trade/templates/paradex-put-delivery"
+      },
+      "files": [
+        {
+          "path": "recipe.json",
+          "sha256": "afeb8ae0aa54e00e63cc6f51fdea8d8314e188d9177598234c6de715fe9f4fc0",
+          "bytes": 3986
+        },
+        {
+          "path": "duty.py",
+          "sha256": "c3483c697bb9e311dfb0f08e4966766da59516b63becce66c44cdcec809de0b7",
+          "bytes": 35943
+        },
+        {
+          "path": "README.md",
+          "sha256": "df460e62d9041cb978d412d3bb69768a4e9b791b226927c7f1fd3f073707e1a8",
+          "bytes": 3604
+        }
+      ]
+    },
+    {
+      "name": "polymarket-bet",
+      "version": "1.1.1",
+      "description": "Bet on one Polymarket outcome, or on each round of a crypto Up or Down series, from the duty's own wallet: set up, fund once, then up to BETS market buys of the owner's size.",
+      "keywords": [
+        "polymarket",
+        "polymarket bet",
+        "prediction market",
+        "bet on",
+        "buy yes",
+        "buy no",
+        "odds",
+        "repeat bet",
+        "bitcoin up or down",
+        "btc every 15 minutes",
+        "every round"
+      ],
+      "triggers": [
+        "timer"
+      ],
+      "keys": [
+        "polymarket-setup:<duty>",
+        "polymarket-deposit:<duty>",
+        "polymarket-bet:<duty>:<n>"
+      ],
+      "source": {
+        "repo": "Virtual-Protocol/butler-skills",
+        "ref": "main",
+        "commit": "3b419bc3395ad89d8fbc232c8df4f78ac909f74f",
+        "path": "skills/butler-polymarket-web/templates/polymarket-bet"
+      },
+      "files": [
+        {
+          "path": "recipe.json",
+          "sha256": "6f5ede9a84cc27d44629c45d543da03cb4284fd6304a90640fd3f726a9be317d",
+          "bytes": 4255
+        },
+        {
+          "path": "duty.py",
+          "sha256": "ce9744977b20a0305b11d241e614eaa48378e6e548ee7924416d36c1009964bb",
+          "bytes": 8298
+        },
+        {
+          "path": "README.md",
+          "sha256": "0b8ef122f6d6e05960d88a55bbe4e0b240679190b242d452eb1e344224a8c950",
+          "bytes": 3214
+        }
+      ]
+    },
+    {
+      "name": "variational-open",
+      "version": "2.4.0",
+      "description": "Open one Variational position from the duty's own wallet and hold it; deleting the duty closes it and brings the money home.",
+      "keywords": [
+        "variational",
+        "variational duty",
+        "variational open",
+        "open on variational",
+        "long on variational",
+        "short on variational",
+        "variational position",
+        "hold"
+      ],
+      "triggers": [
+        "timer"
+      ],
+      "keys": [
+        "vo:<duty>:read:<n>",
+        "vo:<duty>:signup:<try>",
+        "vo:<duty>:bridge:<try>",
+        "vo:<duty>:deposit:<try>",
+        "vo:<duty>:open:<try>"
+      ],
+      "source": {
+        "repo": "Virtual-Protocol/butler-skills",
+        "ref": "main",
+        "commit": "3b419bc3395ad89d8fbc232c8df4f78ac909f74f",
+        "path": "skills/variational/templates/variational-open"
+      },
+      "files": [
+        {
+          "path": "recipe.json",
+          "sha256": "5a53df5b513b386c4827f99f641ddfbae5c9c1be2276429f91187c613923b2b1",
+          "bytes": 3170
+        },
+        {
+          "path": "duty.py",
+          "sha256": "4a23aec38d988d015bda1746d82a533647dfdffe001d790126096335d79326ba",
+          "bytes": 21655
+        },
+        {
+          "path": "README.md",
+          "sha256": "6ae21d40cedffeb500f7a32d7d32f81c5348693cb6708b55abcdc4556306a8b5",
+          "bytes": 4034
+        }
+      ]
+    },
+    {
+      "name": "x-portfolio",
+      "version": 4,
+      "description": "Runs a spot fund like a portfolio manager: weighs one or more X accounts by track record, checks views against the market, relates tokens by category and macro, holds cash when poor. No post trades.",
+      "descriptionI18n": {
+        "ko": "\ud3ec\ud2b8\ud3f4\ub9ac\uc624 \ub9e4\ub2c8\uc800\ucc98\ub7fc \ud604\ubb3c \ud380\ub4dc\ub97c \uc6b4\uc6a9\ud574\uc694: \ud558\ub098 \uc774\uc0c1\uc758 X \uacc4\uc815\uc744 \uc2e4\uc801\uc5d0 \ub530\ub77c \uac00\uc911\ud558\uace0, \uacac\ud574\ub97c \uc2dc\uc7a5\uacfc \ub300\uc870\ud558\uace0, \uce74\ud14c\uace0\ub9ac\uc640 \uac70\uc2dc \ud750\ub984\uc73c\ub85c \ud1a0\ud070\uc744 \uc5f0\uacb0\ud558\uace0, \uc0c1\ud669\uc774 \ub098\uc060 \ub54c\ub294 \ud604\uae08\uc744 \ubcf4\uc720\ud574\uc694. \uac8c\uc2dc\ubb3c\uc744 \uadf8\ub300\ub85c \ub530\ub77c \uac70\ub798\ud558\uc9c0 \uc54a\uc544\uc694.",
+        "zh": "\u50cf\u6295\u8d44\u7ec4\u5408\u7ecf\u7406\u4e00\u6837\u8fd0\u4f5c\u73b0\u8d27\u57fa\u91d1\uff1a\u6309\u5386\u53f2\u6218\u7ee9\u4e3a\u4e00\u4e2a\u6216\u591a\u4e2a X \u8d26\u6237\u52a0\u6743\uff0c\u7528\u5e02\u573a\u884c\u60c5\u68c0\u9a8c\u89c2\u70b9\uff0c\u6309\u7c7b\u522b\u548c\u5b8f\u89c2\u5173\u8054\u4ee3\u5e01\uff0c\u5f62\u52bf\u4e0d\u4f73\u65f6\u6301\u6709\u73b0\u91d1\u3002\u4e0d\u7167\u5e16\u5b50\u4ea4\u6613\u3002"
+      },
+      "keywords": [
+        "portfolio",
+        "manage",
+        "rebalance",
+        "twitter",
+        "tweets",
+        "x accounts",
+        "accounts",
+        "views",
+        "worldview",
+        "allocation",
+        "invest",
+        "spot",
+        "basket"
+      ],
+      "triggers": [
+        "timer"
+      ],
+      "keys": [
+        "xp:<duty>:g<gen>:e<epoch>:<SYMBOL>:<buy|sell>:a0"
+      ],
+      "source": {
+        "repo": "Virtual-Protocol/butler-skills",
+        "ref": "main",
+        "commit": "3b419bc3395ad89d8fbc232c8df4f78ac909f74f",
+        "path": "templates/x-portfolio"
+      },
+      "files": [
+        {
+          "path": "recipe.json",
+          "sha256": "b729fee41a2d02d4420ecd3e87a812e2256396e4a65d9dee90c78d40764225f3",
+          "bytes": 5621
+        },
+        {
+          "path": "duty.py",
+          "sha256": "0164eb5670729150e043345d232a1dda7a43ebea8a7adce64c014906363f17e6",
+          "bytes": 85070
+        },
+        {
+          "path": "README.md",
+          "sha256": "d3e4bdffa8355764afa1ee7307258e0730a8804a7d59fbd717902badb361d28e",
+          "bytes": 4079
+        }
+      ]
+    }
+  ],
+  "aliases": [
+    {
+      "ref": "copytrade@10",
+      "supersededBy": "copytrade@17"
+    },
+    {
+      "ref": "copytrade@11",
+      "supersededBy": "copytrade@17"
+    },
+    {
+      "ref": "copytrade@12",
+      "supersededBy": "copytrade@17"
+    },
+    {
+      "ref": "copytrade@13",
+      "supersededBy": "copytrade@17"
+    },
+    {
+      "ref": "copytrade@14",
+      "supersededBy": "copytrade@17"
+    },
+    {
+      "ref": "copytrade@15",
+      "supersededBy": "copytrade@17"
+    },
+    {
+      "ref": "copytrade@16",
+      "supersededBy": "copytrade@17"
+    },
+    {
+      "ref": "copytrade@3",
+      "supersededBy": "copytrade@17"
+    },
+    {
+      "ref": "copytrade@4",
+      "supersededBy": "copytrade@17"
+    },
+    {
+      "ref": "copytrade@5",
+      "supersededBy": "copytrade@17"
+    },
+    {
+      "ref": "copytrade@6",
+      "supersededBy": "copytrade@17"
+    },
+    {
+      "ref": "copytrade@7",
+      "supersededBy": "copytrade@17"
+    },
+    {
+      "ref": "copytrade@8",
+      "supersededBy": "copytrade@17"
+    },
+    {
+      "ref": "copytrade@9",
+      "supersededBy": "copytrade@17"
+    },
+    {
+      "ref": "dca@1",
+      "supersededBy": "dca@16"
+    },
+    {
+      "ref": "dca@10",
+      "supersededBy": "dca@16"
+    },
+    {
+      "ref": "dca@11",
+      "supersededBy": "dca@16"
+    },
+    {
+      "ref": "dca@12",
+      "supersededBy": "dca@16"
+    },
+    {
+      "ref": "dca@13",
+      "supersededBy": "dca@16"
+    },
+    {
+      "ref": "dca@14",
+      "supersededBy": "dca@16"
+    },
+    {
+      "ref": "dca@15",
+      "supersededBy": "dca@16"
+    },
+    {
+      "ref": "dca@2",
+      "supersededBy": "dca@16"
+    },
+    {
+      "ref": "dca@3",
+      "supersededBy": "dca@16"
+    },
+    {
+      "ref": "dca@4",
+      "supersededBy": "dca@16"
+    },
+    {
+      "ref": "dca@5",
+      "supersededBy": "dca@16"
+    },
+    {
+      "ref": "dca@6",
+      "supersededBy": "dca@16"
+    },
+    {
+      "ref": "dca@7",
+      "supersededBy": "dca@16"
+    },
+    {
+      "ref": "dca@8",
+      "supersededBy": "dca@16"
+    },
+    {
+      "ref": "dca@9",
+      "supersededBy": "dca@16"
+    },
+    {
+      "ref": "index-rebalance@1",
+      "supersededBy": "index-rebalance@2"
+    },
+    {
+      "ref": "ondo-trade@1",
+      "supersededBy": "ondo-trade@0.6.0"
+    },
+    {
+      "ref": "papertrade-farm@1",
+      "supersededBy": "papertrade-farm@2.4.1"
+    },
+    {
+      "ref": "x-portfolio@1",
+      "supersededBy": "x-portfolio@4"
+    },
+    {
+      "ref": "x-portfolio@2",
+      "supersededBy": "x-portfolio@4"
+    },
+    {
+      "ref": "x-portfolio@3",
+      "supersededBy": "x-portfolio@4"
+    }
+  ],
+  "skills": [
+    {
+      "name": "aave",
+      "version": "0.1.0",
+      "description": "Earn interest on idle stablecoins by lending them as USDC on Aave (Base) - for asks like what is my USDC earning, how much have I earned, lend $2k but keep $500 free, or pull it all out.",
+      "descriptionI18n": {
+        "ko": "\ub180\uace0 \uc788\ub294 \uc2a4\ud14c\uc774\ube14\ucf54\uc778\uc744 Aave(Base)\uc5d0 USDC\ub85c \ube4c\ub824\uc8fc\uace0 \uc774\uc790\ub97c \ubc1b\uc544\uc694 - \uc9c0\uae08 \uc774\uc790\uac00 \uc5bc\ub9c8\uc778\uc9c0, \uc9c0\uae08\uae4c\uc9c0 \uc5bc\ub9c8 \ubc8c\uc5c8\ub294\uc9c0 \ud655\uc778\ud558\uace0, \uc77c\ubd80\ub294 \ub0a8\uaca8\ub450\uace0 \ube4c\ub824\uc8fc\uac70\ub098 \uc804\ubd80 \ube84 \uc218 \uc788\uc5b4\uc694.",
+        "zh": "\u628a\u95f2\u7f6e\u7684\u7a33\u5b9a\u5e01\u4ee5 USDC \u51fa\u501f\u5230 Base \u4e0a\u7684 Aave \u8d5a\u53d6\u5229\u606f\uff1a\u67e5\u770b\u5f53\u524d\u6536\u76ca\u548c\u7d2f\u8ba1\u5229\u606f\uff0c\u7559\u51fa\u4e00\u90e8\u5206\u518d\u51fa\u501f\uff0c\u6216\u5168\u90e8\u53d6\u51fa\u3002"
+      },
+      "keywords": [
+        "aave",
+        "aave lending",
+        "aave usdc",
+        "lend on aave",
+        "deposit usdc to aave",
+        "supply usdc to aave",
+        "withdraw from aave",
+        "my aave balance",
+        "how much have i earned on aave",
+        "aave interest",
+        "earn interest",
+        "earn interest on usdc",
+        "interest on my usdc",
+        "earn on my usdc",
+        "earn on idle usdc",
+        "idle usdc",
+        "idle stables",
+        "idle cash",
+        "my stables to work",
+        "make my money work",
+        "earn on my cash",
+        "stablecoin yield",
+        "stablecoin interest",
+        "stablecoins interest",
+        "earn on stablecoins",
+        "best yield on usdc",
+        "best yield on stablecoins",
+        "usdc yield",
+        "usdc apy",
+        "usdc interest rate",
+        "passive income on usdc",
+        "lend usdc",
+        "lend my usdc",
+        "usdc lending",
+        "earn on usdt",
+        "usdt yield",
+        "lend usdt",
+        "stable earn",
+        "earn",
+        "savings",
+        "usdc savings",
+        "my earn balance",
+        "withdraw from earn",
+        "withdraw my savings",
+        "how much am i earning",
+        "how much have i earned",
+        "low risk yield",
+        "safest yield"
+      ],
+      "moneyMoving": true,
+      "requires": {
+        "bins": [
+          "acp",
+          "bevo-automation",
+          "bevo-read",
+          "jq",
+          "python3"
+        ],
+        "skills": []
+      },
+      "portfolio": {
+        "script": "scripts/portfolio.py",
+        "site": "https://app.aave.com",
+        "name": "Aave",
+        "chains": [
+          "evm"
+        ],
+        "icon": "assets/icon.png"
+      },
+      "source": {
+        "repo": "Virtual-Protocol/butler-skills",
+        "ref": "main",
+        "commit": "3b419bc3395ad89d8fbc232c8df4f78ac909f74f"
+      },
+      "files": [
+        {
+          "path": "SKILL.md",
+          "sha256": "fbd28763949136e922d557306a04a3401394d823690cdb0561ed4346b8834c6a",
+          "bytes": 11938
+        },
+        {
+          "path": "references/aave.md",
+          "sha256": "45fb61e5920fa065e3d9c0fed1d7a04dcb6c77067f694536d8929eadfae5ca9d",
+          "bytes": 5629
+        },
+        {
+          "path": "references/explain.md",
+          "sha256": "fa5606e690f358b2d3222ce59634eeb8cfee5871906bfeb46a1ac198ad4b0110",
+          "bytes": 1846
+        },
+        {
+          "path": "scripts/aave.py",
+          "sha256": "e1b9291f108d59e797739ce67b1c5cdfe5f1c2c4c2dd6dfe0bc95b680e0a0ec2",
+          "bytes": 11112
+        },
+        {
+          "path": "scripts/aavekit.py",
+          "sha256": "f2154fdc4a773e4c9a329ad15db14ca25b2134375d4670431cc7a4e26b035dd7",
+          "bytes": 6444
+        },
+        {
+          "path": "scripts/portfolio.py",
+          "sha256": "97bd36e404978b167e338bb8416cf4a23a15cff03c73fa17b4d5bf434a5cf7bb",
+          "bytes": 8125
+        },
+        {
+          "path": "scripts/refresh.py",
+          "sha256": "3eeee2a788aca6864f39ce2069d00ffff8bec9c58d84eb466fe5724c54e815a6",
+          "bytes": 2224
+        }
+      ]
+    },
+    {
+      "name": "aster-dex",
+      "version": "0.2.1",
+      "description": "Leveraged perpetual futures on Aster DEX, only when the owner names Aster - browse, trade, fund, withdraw. Futures only - no Aster spot. No venue named is acp trade, not this.",
+      "descriptionI18n": {
+        "ko": "Aster DEX\uc5d0\uc11c \ub808\ubc84\ub9ac\uc9c0 \ubb34\uae30\ud55c \uc120\ubb3c\uc744 \uac70\ub798\ud574\uc694, Aster\ub97c \uc9c1\uc811 \ub9d0\ud560 \ub54c\ub9cc \uc368\uc694 - \ub9c8\ucf13 \ub458\ub7ec\ubcf4\uae30, \uac70\ub798, \uc785\uae08, \ucd9c\uae08. \uc120\ubb3c \uc804\uc6a9\uc774\uba70 Aster \ud604\ubb3c\uc740 \uc9c0\uc6d0\ud558\uc9c0 \uc54a\uc544\uc694. \uac70\ub798\uc18c\ub97c \ub9d0\ud558\uc9c0 \uc54a\uc73c\uba74 acp trade\ub97c \uc368\uc694.",
+        "zh": "\u5728 Aster DEX \u4ea4\u6613\u6760\u6746\u6c38\u7eed\u5408\u7ea6\uff0c\u4ec5\u5728\u4f60\u70b9\u540d Aster \u65f6\u4f7f\u7528\uff1a\u6d4f\u89c8\u5e02\u573a\u3001\u4ea4\u6613\u3001\u5145\u503c\u3001\u63d0\u73b0\u3002\u4ec5\u652f\u6301\u5408\u7ea6\uff0c\u4e0d\u652f\u6301 Aster \u73b0\u8d27\u3002\u672a\u6307\u5b9a\u4ea4\u6613\u6240\u65f6\u7528 acp trade\uff0c\u4e0d\u7528\u5b83\u3002"
+      },
+      "keywords": [
+        "aster",
+        "asterdex",
+        "aster dex",
+        "aster perps",
+        "aster futures",
+        "aster perpetuals",
+        "aster markets",
+        "trade on aster",
+        "long on aster",
+        "short on aster",
+        "my aster position",
+        "close my aster",
+        "aster balance",
+        "aster account",
+        "deposit to aster",
+        "withdraw from aster",
+        "aster stop loss",
+        "aster take profit",
+        "aster limit order",
+        "cancel my aster order"
+      ],
+      "moneyMoving": true,
+      "requires": {
+        "bins": [
+          "python3",
+          "node",
+          "bevo-read",
+          "bevo-wallet",
+          "acp"
+        ],
+        "skills": []
+      },
+      "portfolio": {
+        "script": "scripts/portfolio.py",
+        "site": "https://www.asterdex.com",
+        "name": "Aster",
+        "chains": [
+          "evm"
+        ],
+        "icon": "assets/icon.png"
+      },
+      "venue": {
+        "id": "aster-dex",
+        "precheck": [
+          "python3",
+          "scripts/venue.py",
+          "precheck"
+        ],
+        "withdraw": [
+          "python3",
+          "scripts/venue.py",
+          "withdraw"
+        ]
+      },
+      "copy": {
+        "schema": 1,
+        "markets": [
+          "perps"
+        ],
+        "entry": "scripts/aster.py",
+        "setup": [
+          "python3",
+          "scripts/aster.py",
+          "copy-setup"
+        ],
+        "copy": [
+          "python3",
+          "scripts/aster.py",
+          "copy"
+        ],
+        "watch": [
+          "python3",
+          "scripts/aster.py",
+          "copy-watch"
+        ],
+        "grant": [
+          "python3",
+          "scripts/aster.py",
+          "copy-grant"
+        ],
+        "hosts": [
+          "fapi.asterdex.com",
+          "chainapi.asterdex.com"
+        ],
+        "minDepositUsd": 10,
+        "signalExpirySec": 120
+      },
+      "source": {
+        "repo": "Virtual-Protocol/butler-skills",
+        "ref": "main",
+        "commit": "3b419bc3395ad89d8fbc232c8df4f78ac909f74f"
+      },
+      "files": [
+        {
+          "path": "SKILL.md",
+          "sha256": "56d9bb775ebd3544f3a511c293f577f813624878681c12301dcbb4498be85e44",
+          "bytes": 13345
+        },
+        {
+          "path": "references/account.md",
+          "sha256": "7377c4d8a6c7dfc37ffbf600cb1b76b1e254b3f862307a0efb4cbde07d7cf200",
+          "bytes": 2080
+        },
+        {
+          "path": "references/cards.md",
+          "sha256": "eb4427e28bec09ace23fd22cbc031dbd1d3364b03b214d911e57a31ae0fefb7a",
+          "bytes": 3162
+        },
+        {
+          "path": "references/copy.md",
+          "sha256": "4e6626a75438f82f1db133651a18503d16aece9c1ddf8b62bb90bf53b35cca39",
+          "bytes": 5636
+        },
+        {
+          "path": "references/duty.md",
+          "sha256": "71ff35824d9f280752d078406ddb96885d96dddd78981d4b9d317f8612fe0731",
+          "bytes": 7091
+        },
+        {
+          "path": "references/helper.md",
+          "sha256": "80f1b9e1f4e2d7dc755a666a19a3d5f00dfec28dde55866b1d87db16d4899add",
+          "bytes": 4929
+        },
+        {
+          "path": "references/setup.md",
+          "sha256": "21476af487448b4db80b768efd51bd6b9944d344b971022aa4309cc71376edcf",
+          "bytes": 1966
+        },
+        {
+          "path": "references/trading.md",
+          "sha256": "f38db0bef6ea2b0f5f86e708f4c08c3ced20b6470d1848712b85c2538e2492fe",
+          "bytes": 2625
+        },
+        {
+          "path": "references/venue.md",
+          "sha256": "148b3a0417ec89c13ecc17297e9c02c2d8e003324a382a5e99ce97ad7bbea34b",
+          "bytes": 1121
+        },
+        {
+          "path": "scripts/aster.py",
+          "sha256": "cbbd114c846795185c3e26358dd9f5999545eb3f4d5b6ff8d9232605e24ac482",
+          "bytes": 114384
+        },
+        {
+          "path": "scripts/aster_sign.py",
+          "sha256": "4370f4ba31d85d3415df0a1766f238cacc06e74e38230b70bf5f3e58591a12f9",
+          "bytes": 7639
+        },
+        {
+          "path": "scripts/copytrade.py",
+          "sha256": "2656bf48f75a2e1ec1ac8b0cb33d5b3b64efa12fc8e9960e88c8270199873c00",
+          "bytes": 48899
+        },
+        {
+          "path": "scripts/portfolio.py",
+          "sha256": "2cfa0896f0405f81a1c1c98e605c352681d664e71d6842775a520b2672c75646",
+          "bytes": 10853
+        },
+        {
+          "path": "scripts/vault.mjs",
+          "sha256": "2b5b9e7e5cf530221711ac2bb15c0ac28f3b3ff5cb3bd325dc32cbb1b6091a71",
+          "bytes": 6133
+        },
+        {
+          "path": "scripts/venue.py",
+          "sha256": "a85573a28f31cc5f0cca1804396eedf70b0d319018e0d338390a02e703e78f76",
+          "bytes": 18890
+        }
+      ]
+    },
+    {
+      "name": "butler-app-checkout",
+      "version": "2.1.9",
+      "description": "Run an errand inside a phone app on a cloud Android phone \u2014 sign in, work the app, and get your owner's approval before anything is paid.",
+      "descriptionI18n": {
+        "ko": "\ud074\ub77c\uc6b0\ub4dc \uc548\ub4dc\ub85c\uc774\ub4dc \ud3f0\uc758 \uc571\uc5d0\uc11c \uc2ec\ubd80\ub984\uc744 \ud574\uc694 \u2014 \ub85c\uadf8\uc778\ud558\uace0 \uc571\uc744 \ub2e4\ub8e8\uba70, \uacb0\uc81c \uc804\uc5d0\ub294 \uaf2d \uc2b9\uc778\uc744 \ubc1b\uc544\uc694.",
+        "zh": "\u5728\u4e91\u7aef\u5b89\u5353\u624b\u673a\u7684 App \u91cc\u66ff\u4f60\u8dd1\u817f\uff1a\u767b\u5f55\u3001\u64cd\u4f5c App\uff0c\u4ed8\u6b3e\u524d\u5148\u5f81\u5f97\u4f60\u7684\u540c\u610f\u3002"
+      },
+      "keywords": [
+        "phone app",
+        "mobile app",
+        "in-app",
+        "android",
+        "cloud phone",
+        "errand",
+        "errands",
+        "place order",
+        "pay by card",
+        "card payment",
+        "zus app",
+        "own app",
+        "foodpanda",
+        "shopee",
+        "lazada",
+        "gojek",
+        "deliveroo",
+        "grabcar",
+        "grab car",
+        "grabmart",
+        "ride",
+        "ride hailing",
+        "e-hailing",
+        "taxi",
+        "book a ride",
+        "booking",
+        "groceries",
+        "log in",
+        "login",
+        "sign in",
+        "sign up",
+        "otp",
+        "sms code",
+        "verification code",
+        "2fa",
+        "captcha",
+        "bot wall",
+        "blocked"
+      ],
+      "moneyMoving": true,
+      "maxSteps": 500,
+      "requires": {
+        "bins": [
+          "app-checkout",
+          "bevo-sms",
+          "bevo-notify"
+        ],
+        "skills": []
+      },
+      "source": {
+        "repo": "Virtual-Protocol/butler-skills",
+        "ref": "main",
+        "commit": "3b419bc3395ad89d8fbc232c8df4f78ac909f74f"
+      },
+      "files": [
+        {
+          "path": "SKILL.md",
+          "sha256": "e1e8274105de73480093798c9e2d8330b9cf8b6af8a89011420b98139ff387af",
+          "bytes": 12848
+        },
+        {
+          "path": "references/appgallery.md",
+          "sha256": "0d152314b21c8f61886cd6430841efc0e27234efb49067d57db3606f7209324f",
+          "bytes": 1278
+        },
+        {
+          "path": "references/commands.md",
+          "sha256": "e0dc0464e27861e1b0eac2d6cc57d915dc7a2af90716cdce3702cf2febc04c35",
+          "bytes": 1090
+        }
+      ]
+    },
+    {
+      "name": "butler-grabfood",
+      "version": "1.0.5",
+      "description": "Order food or drinks delivered from any shop or chain on GrabFood, the default when no app is named: find a delivering branch, build the basket, then hand checkout to butler-app-checkout.",
+      "descriptionI18n": {
+        "ko": "GrabFood\uc5d0\uc11c \uc5b4\ub290 \uac00\uac8c\ub098 \uccb4\uc778\uc774\ub4e0 \uc74c\uc2dd\uc774\ub098 \uc74c\ub8cc\ub97c \ubc30\ub2ec \uc8fc\ubb38\ud574\uc694. \uc571\uc744 \ub530\ub85c \ub9d0\ud558\uc9c0 \uc54a\uc73c\uba74 \uae30\ubcf8\uc73c\ub85c \uc368\uc694: \ubc30\ub2ec \uac00\ub2a5\ud55c \uc9c0\uc810\uc744 \ucc3e\uace0, \uc7a5\ubc14\uad6c\ub2c8\ub97c \ucc44\uc6b4 \ub4a4 \uacb0\uc81c\ub294 butler-app-checkout\uc5d0 \ub118\uaca8\uc694.",
+        "zh": "\u5728 GrabFood \u4e0a\u4ece\u4efb\u610f\u5e97\u94fa\u6216\u8fde\u9501\u54c1\u724c\u70b9\u9910\u3001\u70b9\u996e\u54c1\u9001\u4e0a\u95e8\uff0c\u6ca1\u6307\u5b9a App \u65f6\u9ed8\u8ba4\u7528\u5b83\uff1a\u627e\u4e00\u5bb6\u6b63\u5728\u914d\u9001\u7684\u5206\u5e97\uff0c\u628a\u5546\u54c1\u52a0\u5165\u8d2d\u7269\u8f66\uff0c\u518d\u4ea4\u7ed9 butler-app-checkout \u7ed3\u8d26\u3002"
+      },
+      "keywords": [
+        "grabfood",
+        "grab food",
+        "order on grab",
+        "grab delivery",
+        "food delivery",
+        "order food",
+        "deliver food",
+        "bubble tea",
+        "order drinks",
+        "grab menu",
+        "coffee",
+        "drinks",
+        "deliver to",
+        "delivered",
+        "takeaway"
+      ],
+      "moneyMoving": true,
+      "requires": {
+        "bins": [
+          "app-checkout"
+        ],
+        "skills": [
+          "butler-app-checkout"
+        ]
+      },
+      "source": {
+        "repo": "Virtual-Protocol/butler-skills",
+        "ref": "main",
+        "commit": "3b419bc3395ad89d8fbc232c8df4f78ac909f74f"
+      },
+      "files": [
+        {
+          "path": "SKILL.md",
+          "sha256": "8d47abb3bdbff6efa4f7398c905ffacee29ac31a05c9a2ca8b7c9bb95412bc28",
+          "bytes": 11771
+        }
+      ]
+    },
+    {
+      "name": "butler-polymarket-web",
+      "version": "1.1.1",
+      "description": "Bet on Polymarket for your owner: trending markets and odds, your own Polymarket account, bet, sell, claim, fund and withdraw. Runs scripts; orders leave from the owner's country.",
+      "descriptionI18n": {
+        "ko": "\uc8fc\uc778\uc744 \uc704\ud574 Polymarket\uc5d0\uc11c \ubca0\ud305\ud574\uc694: \uc778\uae30 \ub9c8\ucf13\uacfc \ud655\ub960, \ub0b4 Polymarket \uacc4\uc815, \ubca0\ud305\u00b7\ub9e4\ub3c4\u00b7\uc218\ub839\u00b7\uc785\uae08\u00b7\ucd9c\uae08\uc744 \uc11c\ubc84\uac00 \uba85\ub839 \ud558\ub098\ub85c \ucc98\ub9ac\ud574\uc694.",
+        "zh": "\u66ff\u4f60\u5728 Polymarket \u4e0b\u6ce8\uff1a\u70ed\u95e8\u5e02\u573a\u548c\u8d54\u7387\u3001\u4f60\u81ea\u5df1\u7684 Polymarket \u8d26\u6237\uff0c\u4e0b\u6ce8\u3001\u5356\u51fa\u3001\u9886\u53d6\u3001\u5145\u503c\u548c\u63d0\u73b0\uff0c\u90fd\u7531\u670d\u52a1\u5668\u7528\u4e00\u6761\u547d\u4ee4\u5b8c\u6210\u3002"
+      },
+      "keywords": [
+        "polymarket",
+        "prediction market",
+        "trending on polymarket",
+        "polymarket odds",
+        "bet on",
+        "polymarket bet",
+        "buy yes",
+        "buy no",
+        "my polymarket",
+        "sell my polymarket",
+        "claim polymarket",
+        "withdraw from polymarket",
+        "deposit to polymarket"
+      ],
+      "moneyMoving": true,
+      "requires": {
+        "bins": [
+          "acp",
+          "bevo-wallet",
+          "bevo-proxy",
+          "node",
+          "npm"
+        ],
+        "skills": []
+      },
+      "portfolio": {
+        "script": "scripts/portfolio.mjs",
+        "site": "https://polymarket.com",
+        "name": "Polymarket",
+        "chains": [
+          "evm"
+        ]
+      },
+      "venue": {
+        "id": "polymarket",
+        "precheck": [
+          "node",
+          "scripts/venue.mjs",
+          "precheck"
+        ],
+        "withdraw": [
+          "node",
+          "scripts/venue.mjs",
+          "withdraw"
+        ]
+      },
+      "source": {
+        "repo": "Virtual-Protocol/butler-skills",
+        "ref": "main",
+        "commit": "3b419bc3395ad89d8fbc232c8df4f78ac909f74f"
+      },
+      "files": [
+        {
+          "path": "SKILL.md",
+          "sha256": "ab09ae7e4420afbb64d513c6322163fde257e6541361ac38d77a7148717007a4",
+          "bytes": 12923
+        },
+        {
+          "path": "package-lock.json",
+          "sha256": "d4d471541975d47d8c216892b48e148d9da799610394340c21df39cc2fc5927c",
+          "bytes": 15929
+        },
+        {
+          "path": "package.json",
+          "sha256": "4158b11ca20cddba43b6cf9dfb6c51784f08589c9167ed0fe502bd7372ef66e1",
+          "bytes": 296
+        },
+        {
+          "path": "references/actions.md",
+          "sha256": "51dfaabb4e1ee3d01a2b12107622056fafea2808b15ec139d0cc1b3b8f657343",
+          "bytes": 1965
+        },
+        {
+          "path": "references/commands.md",
+          "sha256": "6e28538b9fc7ad9904654aab99714b9187bdc0e344e43f6739a3376a85911cfa",
+          "bytes": 10919
+        },
+        {
+          "path": "references/credentials.md",
+          "sha256": "590e69c6a2ee72084e1625edd4f35b3dcfa0e980f97155bf9c17f1bc063c9473",
+          "bytes": 1421
+        },
+        {
+          "path": "references/duty.md",
+          "sha256": "217fb121e668b8391e8b6061e5225c009bbfcb5c42da00518054c886d908ff7f",
+          "bytes": 5428
+        },
+        {
+          "path": "references/failures.md",
+          "sha256": "0c4519afd8babaaf4377eddb53ec107ee6f647add5ae7846f6a1df0f64ce8955",
+          "bytes": 4980
+        },
+        {
+          "path": "references/setup.md",
+          "sha256": "4bfc675546679dc7848950b38eebd2f461704404ce239791905858dbd77ffeea",
+          "bytes": 2458
+        },
+        {
+          "path": "scripts/account.mjs",
+          "sha256": "586fc968e4ea2a5faaa3a85e353a6d55c4dfa809786069dba54a7fcc076e9a08",
+          "bytes": 2491
+        },
+        {
+          "path": "scripts/bet.mjs",
+          "sha256": "4b63b6e86a75b7c38364f0e750a09476fc16032221fadc864073cf9a1c299c02",
+          "bytes": 2312
+        },
+        {
+          "path": "scripts/claim.mjs",
+          "sha256": "d88d3163cd1e05d7af25e1bccf994e5965dc39d0b20775b6348670f055e68ddd",
+          "bytes": 3552
+        },
+        {
+          "path": "scripts/deposit.mjs",
+          "sha256": "734644816afd3eaac7a226a5a1f2381900540c4c7dc350b9fbb4849235ba91d2",
+          "bytes": 4105
+        },
+        {
+          "path": "scripts/lib/batch.mjs",
+          "sha256": "93fbb4af154d02494c7311a19c9c857a511a1b698c24bf78eef8feafd89de858",
+          "bytes": 13664
+        },
+        {
+          "path": "scripts/lib/common.mjs",
+          "sha256": "06fc8994dfe71536e9fff57722c888eded0d4260bcd955f3124b1607db7e6d0b",
+          "bytes": 17662
+        },
+        {
+          "path": "scripts/lib/order.mjs",
+          "sha256": "56bd1c9d28ecfabe28a27f8494f92d3c0a298577471083500590e2799c706abe",
+          "bytes": 11276
+        },
+        {
+          "path": "scripts/lib/pm.mjs",
+          "sha256": "c7eb8025d0f04cb70ec8eca734f4a6a3620cd20c67a7fb5dc092885e9a6b14e3",
+          "bytes": 56671
+        },
+        {
+          "path": "scripts/lib/portfolio.mjs",
+          "sha256": "735cd0b80057430d19d9d9e339395d74def0a2069645f8f94670c6d4d972483f",
+          "bytes": 10742
+        },
+        {
+          "path": "scripts/lib/vault.mjs",
+          "sha256": "093ca8733620f43bcd6688d77ea3d266eddd1f1ebd001504bd3d070b5678750d",
+          "bytes": 8704
+        },
+        {
+          "path": "scripts/lib/venue.mjs",
+          "sha256": "062cc9402f556b338357d22cf42974e84124744c333f48f38c9fa9decba5580d",
+          "bytes": 15151
+        },
+        {
+          "path": "scripts/markets.mjs",
+          "sha256": "58535c68c9e993d91c685c925980f39db28a7d96c264b716ba44a178234a4aea",
+          "bytes": 3894
+        },
+        {
+          "path": "scripts/portfolio.mjs",
+          "sha256": "656af0a064622d170b9d2ddf230595b3e01d82eebaf7863de96f82c2eaeecdcb",
+          "bytes": 861
+        },
+        {
+          "path": "scripts/revoke.mjs",
+          "sha256": "002047ca426b9f37453a97080a71dd7a4365f4718a3ab6819b8d886186568f64",
+          "bytes": 2076
+        },
+        {
+          "path": "scripts/save_relayer_key.mjs",
+          "sha256": "01021b32728e60a50ef1147b0e118e43428e121fe9f54aed120c1fbcc47d3d5d",
+          "bytes": 2206
+        },
+        {
+          "path": "scripts/sell.mjs",
+          "sha256": "74519d85cd5d403af978e81c428a9a6664597f26afa2d69c1020748ade2406ae",
+          "bytes": 2818
+        },
+        {
+          "path": "scripts/setup.mjs",
+          "sha256": "96a03e6c25961b75c9652168c9423b707eda1fe99300a5e987f68a971234ece4",
+          "bytes": 13137
+        },
+        {
+          "path": "scripts/status.mjs",
+          "sha256": "4e5d8d3b8abb840b2de20b57675cad94f0741f1f8c569563b5c5bba0207333dc",
+          "bytes": 3835
+        },
+        {
+          "path": "scripts/venue.mjs",
+          "sha256": "0f5aa572d3a15e87c5a8d7586b2c8ca682117e22543db5a1761b2577cd39c63d",
+          "bytes": 1524
+        },
+        {
+          "path": "scripts/withdraw.mjs",
+          "sha256": "d2a53741a8d55fdf3358c20f050abd079af675c888942f81514ed0d6d836b7f1",
+          "bytes": 17469
+        }
+      ]
+    },
+    {
+      "name": "derive-xyz",
+      "version": "0.2.0",
+      "description": "Options on Derive (derive.xyz) - sell a put for income, buy a call or put, close early, deposit, check, withdraw.",
+      "descriptionI18n": {
+        "ko": "Derive(derive.xyz) \uc635\uc158 - \uc218\uc775\uc744 \uc704\ud55c \ud48b \ub9e4\ub3c4, \ucf5c\uc774\ub098 \ud48b \ub9e4\uc218, \uc870\uae30 \uccad\uc0b0, \uc785\uae08, \ud655\uc778, \ucd9c\uae08.",
+        "zh": "Derive\uff08derive.xyz\uff09\u671f\u6743\uff1a\u5356\u51fa\u770b\u8dcc\u671f\u6743\u8d5a\u53d6\u6536\u76ca\u3001\u4e70\u5165\u770b\u6da8\u6216\u770b\u8dcc\u671f\u6743\u3001\u63d0\u524d\u5e73\u4ed3\u3001\u5145\u503c\u3001\u67e5\u770b\u3001\u63d0\u73b0\u3002"
+      },
+      "keywords": [
+        "derive",
+        "derive.xyz",
+        "derive options",
+        "options on derive",
+        "sell a put on derive",
+        "buy a call on derive",
+        "buy a put on derive",
+        "my derive account",
+        "my derive positions",
+        "derive balance",
+        "free usdc on derive",
+        "deposit to derive",
+        "deposit into derive",
+        "withdraw from derive",
+        "close my derive option",
+        "buy back my derive put",
+        "sell my derive call back",
+        "derive limit order",
+        "cancel my derive order",
+        "derive rfq",
+        "put income on derive",
+        "weekly puts on derive",
+        "what does derive list",
+        "steady income on derive",
+        "auto-roll on derive",
+        "sell a put every week on derive",
+        "derive order manager"
+      ],
+      "moneyMoving": true,
+      "requires": {
+        "bins": [
+          "python3",
+          "node",
+          "bevo-read",
+          "bevo-wallet",
+          "acp"
+        ],
+        "skills": []
+      },
+      "portfolio": {
+        "script": "scripts/portfolio.py",
+        "site": "https://www.derive.xyz",
+        "name": "Derive",
+        "chains": [
+          "evm"
+        ],
+        "icon": "assets/icon.png"
+      },
+      "venue": {
+        "id": "derive-xyz",
+        "precheck": [
+          "python3",
+          "scripts/venue.py",
+          "precheck"
+        ],
+        "withdraw": [
+          "python3",
+          "scripts/venue.py",
+          "withdraw"
+        ]
+      },
+      "copy": {
+        "schema": 1,
+        "markets": [
+          "options"
+        ],
+        "entry": "scripts/derive.py",
+        "setup": [
+          "python3",
+          "scripts/derive.py",
+          "copy-setup"
+        ],
+        "copy": [
+          "python3",
+          "scripts/derive.py",
+          "copy"
+        ],
+        "watch": [
+          "python3",
+          "scripts/derive.py",
+          "copy-watch"
+        ],
+        "grant": [
+          "python3",
+          "scripts/derive.py",
+          "copy-grant"
+        ],
+        "hosts": [
+          "api.derive.xyz"
+        ],
+        "minDepositUsd": 11,
+        "signalExpirySec": 120
+      },
+      "source": {
+        "repo": "Virtual-Protocol/butler-skills",
+        "ref": "main",
+        "commit": "3b419bc3395ad89d8fbc232c8df4f78ac909f74f"
+      },
+      "files": [
+        {
+          "path": "SKILL.md",
+          "sha256": "c9e9d8dd822596f5ea1ae3cd53398fe6cf0e394289f0414eeeb63f8b6022438e",
+          "bytes": 13560
+        },
+        {
+          "path": "references/account.md",
+          "sha256": "557a891bef6b8274894d6a2d54e2722cb3bb3b28d3dcfc38b10638b92c033e2c",
+          "bytes": 12710
+        },
+        {
+          "path": "references/buying.md",
+          "sha256": "1efa92278a3f83cba026bf4170352a3cf677a06382c1e8f15c6eca5eb2346002",
+          "bytes": 15465
+        },
+        {
+          "path": "references/duty.md",
+          "sha256": "001c3f4b71fe873e368bb0da0c87412fc72692d4aa8900f5ca41e7001f6e9c6f",
+          "bytes": 51720
+        },
+        {
+          "path": "references/helper.md",
+          "sha256": "e344b273027acb4d55d997be4465b39fcf9e8a796e3080027b03ff21095b6c62",
+          "bytes": 20787
+        },
+        {
+          "path": "references/order-manager.md",
+          "sha256": "046ee64b3bf444ab3d1e84f861d720c9e813df11b5095b2cf9c10c1275c0acce",
+          "bytes": 8249
+        },
+        {
+          "path": "references/resting.md",
+          "sha256": "d5a922e2741195c03384dcc65cd2128654fd8a96f435224fef463bf655b164b8",
+          "bytes": 6260
+        },
+        {
+          "path": "references/rfq.md",
+          "sha256": "29ec9fc9131dfc5cf0cb40615b7d70d7310ce63aa047a6b5a1ab6c5b6914afdd",
+          "bytes": 4173
+        },
+        {
+          "path": "references/selling.md",
+          "sha256": "ac003d1eb87d237a83b441e2666de8b5a32c3cf0d5cb40dc508ed84e998295b9",
+          "bytes": 15243
+        },
+        {
+          "path": "references/venue.md",
+          "sha256": "10bf5a47cc2053363aa1f93cc226941b01499b035c6ee75c8e5e0e3dea3e178d",
+          "bytes": 16607
+        },
+        {
+          "path": "scripts/account.py",
+          "sha256": "2d9bacd296b96c88245db60b2c2a90bc87e9d4d8a34b23e7c84af8809f7a872e",
+          "bytes": 33330
+        },
+        {
+          "path": "scripts/derive.py",
+          "sha256": "f3cf43ee86b3a290332fe25556d254b98f202a9930983ef15d4eeb9bef7bdac4",
+          "bytes": 230271
+        },
+        {
+          "path": "scripts/duty_program.py",
+          "sha256": "2922b9deb0eac1550922903e7e7a95cc7c4becda63996fc337ea9390c16575e5",
+          "bytes": 38567
+        },
+        {
+          "path": "scripts/make_duty.py",
+          "sha256": "c753fabd3cf946425bfb9e6f23c98daaf3254b8c046ba6de50978db4f3e3dc1f",
+          "bytes": 37050
+        },
+        {
+          "path": "scripts/market.py",
+          "sha256": "36a0a8a1ffb097925f2bc88b849685ae9c630635f412c118453a8a41b262abab",
+          "bytes": 4881
+        },
+        {
+          "path": "scripts/portfolio.py",
+          "sha256": "3d09936897d028ea4983ee1b074409a4244776357e93af8f26e65dfe77c4db2e",
+          "bytes": 30124
+        },
+        {
+          "path": "scripts/quote.py",
+          "sha256": "c946640b6c89670735c3befad8a25f826836e348867ab66f526746c5d2076741",
+          "bytes": 74469
+        },
+        {
+          "path": "scripts/rail.py",
+          "sha256": "f51cb6bd89558352125c523dd65d10a4dc525742847daf15f1509c154fb63ba5",
+          "bytes": 114060
+        },
+        {
+          "path": "scripts/session.mjs",
+          "sha256": "7b29a7d1f205236ceb5e9399399592189620202df04f0366966f8efd14c1a9db",
+          "bytes": 8684
+        },
+        {
+          "path": "scripts/transit.py",
+          "sha256": "dbbc460f368aa787ea79b3caac6f753ac20bc627cf63fdade6db4a859935b58f",
+          "bytes": 33510
+        },
+        {
+          "path": "scripts/venue.py",
+          "sha256": "fff1c482b3b87001031e69eb99679815545554953632b11f534c0da80ad70e7e",
+          "bytes": 47966
+        },
+        {
+          "path": "scripts/verifier_key.py",
+          "sha256": "8fdd41fc2e4cbaf053600c4ca9e37b1e041d3aab09a78499570738003f5e6b11",
+          "bytes": 2578
+        }
+      ]
+    },
+    {
+      "name": "ondoperps-xyz",
+      "version": "0.6.0",
+      "description": "Leveraged perps on Ondo Perps, only when the owner names Ondo (or a pre-IPO perp only Ondo has, e.g. OpenAI, Anthropic) - browse, trade, fund, withdraw. No venue named is acp trade, not this.",
+      "descriptionI18n": {
+        "ko": "Ondo Perps\uc5d0\uc11c \ub808\ubc84\ub9ac\uc9c0 \ubb34\uae30\ud55c \uc120\ubb3c\uc744 \uac70\ub798\ud574\uc694, Ondo\ub97c \uc9c1\uc811 \ub9d0\ud558\uac70\ub098 Ondo\uc5d0\ub9cc \uc788\ub294 \uc0c1\uc7a5 \uc804 \uc120\ubb3c(\uc608: OpenAI, Anthropic)\uc744 \uc6d0\ud560 \ub54c\ub9cc \uc368\uc694 - \ub9c8\ucf13 \ub458\ub7ec\ubcf4\uae30, \uac70\ub798, \uc785\uae08, \ucd9c\uae08. \uac70\ub798\uc18c\ub97c \ub9d0\ud558\uc9c0 \uc54a\uc73c\uba74 acp trade\ub97c \uc368\uc694.",
+        "zh": "\u5728 Ondo Perps \u4ea4\u6613\u6760\u6746\u6c38\u7eed\u5408\u7ea6\uff0c\u4ec5\u5728\u4f60\u70b9\u540d Ondo\uff0c\u6216\u60f3\u8981\u53ea\u6709 Ondo \u4e0a\u7ebf\u7684\u4e0a\u5e02\u524d\u6c38\u7eed\u5408\u7ea6\uff08\u5982 OpenAI\u3001Anthropic\uff09\u65f6\u4f7f\u7528\uff1a\u6d4f\u89c8\u5e02\u573a\u3001\u4ea4\u6613\u3001\u5145\u503c\u3001\u63d0\u73b0\u3002\u672a\u6307\u5b9a\u4ea4\u6613\u6240\u65f6\u7528 acp trade\uff0c\u4e0d\u7528\u5b83\u3002"
+      },
+      "keywords": [
+        "ondo",
+        "ondo perps",
+        "ondoperps",
+        "ondo perpetuals",
+        "ondo markets",
+        "trade on ondo",
+        "long on ondo",
+        "short on ondo",
+        "pre-ipo perp",
+        "openai perp",
+        "anthropic perp",
+        "my ondo position",
+        "close my ondo",
+        "ondo balance",
+        "ondo account",
+        "deposit to ondo",
+        "withdraw from ondo",
+        "ondo stop loss",
+        "ondo take profit",
+        "ondo limit order",
+        "cancel my ondo order",
+        "ondo points",
+        "ondo rewards",
+        "ondo delta neutral",
+        "ondo duty"
+      ],
+      "moneyMoving": true,
+      "requires": {
+        "bins": [
+          "python3",
+          "cat",
+          "bevo-read",
+          "bevo-wallet",
+          "node",
+          "acp"
+        ],
+        "skills": []
+      },
+      "portfolio": {
+        "script": "scripts/portfolio.py",
+        "site": "https://ondoperps.xyz",
+        "name": "Ondo Perps",
+        "chains": [
+          "evm"
+        ],
+        "icon": "assets/icon.svg"
+      },
+      "venue": {
+        "id": "ondo-perps",
+        "precheck": [
+          "python3",
+          "scripts/venue.py",
+          "precheck"
+        ],
+        "withdraw": [
+          "python3",
+          "scripts/venue.py",
+          "withdraw"
+        ]
+      },
+      "copy": {
+        "schema": 1,
+        "markets": [
+          "perps"
+        ],
+        "entry": "scripts/ondo.py",
+        "setup": [
+          "python3",
+          "scripts/ondo.py",
+          "copy-setup"
+        ],
+        "copy": [
+          "python3",
+          "scripts/ondo.py",
+          "copy"
+        ],
+        "watch": [
+          "python3",
+          "scripts/ondo.py",
+          "copy-watch"
+        ],
+        "grant": [
+          "python3",
+          "scripts/ondo.py",
+          "copy-grant"
+        ],
+        "hosts": [
+          "api.ondoperps.xyz",
+          "app.ondoperps.xyz"
+        ],
+        "minDepositUsd": 10,
+        "signalExpirySec": 120
+      },
+      "source": {
+        "repo": "Virtual-Protocol/butler-skills",
+        "ref": "main",
+        "commit": "3b419bc3395ad89d8fbc232c8df4f78ac909f74f"
+      },
+      "files": [
+        {
+          "path": "SKILL.md",
+          "sha256": "18653b036d1d4766db5c931f2dc3b08d845b14f3ddfab5a9fc1e758dc763aab4",
+          "bytes": 13035
+        },
+        {
+          "path": "references/account-key.md",
+          "sha256": "55797ec0829ff35b696a1d66d4fc3d9a9e659c266854c53e8d03c6f7341b1d40",
+          "bytes": 5834
+        },
+        {
+          "path": "references/account.md",
+          "sha256": "2a678bf71c00c3acb0aa0cc1236d7c2c7ffb3bfd5fdbf36598b81e6fdd9b3ac9",
+          "bytes": 14920
+        },
+        {
+          "path": "references/cards.md",
+          "sha256": "71f3250487aa625af2a8b9f14b815148a1352938c7cd1bff60147afab6ee8798",
+          "bytes": 6552
+        },
+        {
+          "path": "references/copy.md",
+          "sha256": "d63f80364fc78dd191a31c9d9bd378a3415b8c485e8f398453684f2949849b85",
+          "bytes": 4927
+        },
+        {
+          "path": "references/duty.md",
+          "sha256": "ea4d853887179973c5b2f268c0138b4429f9f66f46827ba3c8b127a4046ea374",
+          "bytes": 13984
+        },
+        {
+          "path": "references/helper.md",
+          "sha256": "a242973ce60ce59e8512d52a01696ac5fb8862fe5ce9fcbc1332db97ceed1b43",
+          "bytes": 13772
+        },
+        {
+          "path": "references/trading.md",
+          "sha256": "c3a17d0f334b6ca3676e825b4e7f3de57283dc2066d88733365f66cd1fb2d45f",
+          "bytes": 9885
+        },
+        {
+          "path": "references/venue.md",
+          "sha256": "41d8dacde4a8ca6e8caf3afacc53b42c5cd25753f76d41d3594ac749cf376439",
+          "bytes": 4794
+        },
+        {
+          "path": "scripts/copytrade.py",
+          "sha256": "79bd364dc952101d9975f07990a83a72fa032d868e082e2f824caf7b2f7f27f5",
+          "bytes": 43786
+        },
+        {
+          "path": "scripts/deposit.py",
+          "sha256": "ee4a1f4f1895d1cd4e928d8922cc498cec9df01212a3f3ef2e292489f2bbd1e0",
+          "bytes": 2816
+        },
+        {
+          "path": "scripts/ondo.py",
+          "sha256": "f370d0db6cd819bcc314714db64403cca60d708dccaef0942fb80bbda9825301",
+          "bytes": 202015
+        },
+        {
+          "path": "scripts/portfolio.py",
+          "sha256": "7a8c3455f2aae210c82fdd3c0c7391ff9edc2fb13f8fb6b4554568cbc56ebb29",
+          "bytes": 11722
+        },
+        {
+          "path": "scripts/session.mjs",
+          "sha256": "5d15fa5db2b08e710feddbdb7471cbbd2bfd89dd135e05007f335204fdf7a37d",
+          "bytes": 6113
+        },
+        {
+          "path": "scripts/venue.py",
+          "sha256": "d8c040d040e39faf82e78fec42772da02d2991abc9023e569e78a096312fb6be",
+          "bytes": 31270
+        }
+      ]
+    },
+    {
+      "name": "outcome-xyz",
+      "version": "2.9.0",
+      "description": "Bet on Outcome.xyz prediction markets (Hyperliquid HIP-4): find markets, fund or withdraw from Hyperliquid, set up the trading key, place or cancel limit orders, read positions. Runs scripts.",
+      "descriptionI18n": {
+        "ko": "Outcome.xyz \uc608\uce21 \uc2dc\uc7a5(Hyperliquid HIP-4)\uc5d0\uc11c \ubca0\ud305\ud574\uc694: \uc2dc\uc7a5 \ucc3e\uae30, Hyperliquid \uc785\uae08\u00b7\ucd9c\uae08, \uac70\ub798 \ud0a4 \uc124\uc815, \uc9c0\uc815\uac00 \uc8fc\ubb38 \ub123\uae30\u00b7\ucde8\uc18c, \ud3ec\uc9c0\uc158 \ud655\uc778.",
+        "zh": "\u5728 Outcome.xyz \u9884\u6d4b\u5e02\u573a\uff08Hyperliquid HIP-4\uff09\u4e0b\u6ce8\uff1a\u67e5\u627e\u5e02\u573a\u3001Hyperliquid \u5145\u503c\u6216\u63d0\u73b0\u3001\u8bbe\u7f6e\u4ea4\u6613\u5bc6\u94a5\u3001\u6302\u51fa\u6216\u64a4\u9500\u9650\u4ef7\u5355\u3001\u67e5\u770b\u6301\u4ed3\u3002"
+      },
+      "keywords": [
+        "prediction market",
+        "outcome",
+        "outcome.xyz",
+        "HIP-4",
+        "hyperliquid prediction",
+        "bet on",
+        "buy yes",
+        "buy no",
+        "sell prediction",
+        "prediction positions",
+        "prediction balance",
+        "cancel prediction order",
+        "deposit hyperliquid",
+        "withdraw from hyperliquid",
+        "withdraw prediction",
+        "trading key"
+      ],
+      "moneyMoving": true,
+      "requires": {
+        "bins": [
+          "acp",
+          "bevo-wallet",
+          "node",
+          "npm"
+        ],
+        "skills": []
+      },
+      "portfolio": {
+        "script": "scripts/portfolio.mjs",
+        "site": "https://outcome.xyz",
+        "name": "Outcome",
+        "chains": [
+          "evm"
+        ]
+      },
+      "venue": {
+        "id": "outcomexyz",
+        "precheck": [
+          "node",
+          "scripts/venue.mjs",
+          "precheck"
+        ],
+        "withdraw": [
+          "node",
+          "scripts/venue.mjs",
+          "withdraw"
+        ]
+      },
+      "source": {
+        "repo": "Virtual-Protocol/butler-skills",
+        "ref": "main",
+        "commit": "3b419bc3395ad89d8fbc232c8df4f78ac909f74f"
+      },
+      "files": [
+        {
+          "path": "SKILL.md",
+          "sha256": "a503283d5a0eea79edda60dfd70bc851bc4b9768031c233b02e5b8243e39ad05",
+          "bytes": 11402
+        },
+        {
+          "path": "package-lock.json",
+          "sha256": "ac53e3b8881c0548e85e6b24df452e927ed1ecf6a5237903c0f71f1a8e7a6c3e",
+          "bytes": 11269
+        },
+        {
+          "path": "package.json",
+          "sha256": "bba14da6a952b37345f3b11b4c8c1036e443b8e3a9fcf685ab8ca7e51341631c",
+          "bytes": 381
+        },
+        {
+          "path": "references/actions.md",
+          "sha256": "ccf6cd9257107f43642e988be9002d5ed86a0257589d3da98512324c62a5306c",
+          "bytes": 963
+        },
+        {
+          "path": "references/commands.md",
+          "sha256": "daccb678942126e715ae73afe459abe625766cb491f2267f111175bfff41e2e6",
+          "bytes": 21866
+        },
+        {
+          "path": "references/credentials.md",
+          "sha256": "81b4366e07011bf987cc028d430c91611c2cae8083ef18e0cd6ccac885e84975",
+          "bytes": 5210
+        },
+        {
+          "path": "references/deposit.md",
+          "sha256": "e3359459d7b2549ce57457c072e135b06d59dae1babc5bea56b59c7cea1b0127",
+          "bytes": 3181
+        },
+        {
+          "path": "references/duty.md",
+          "sha256": "89d75b2ecdf9d8fea5179778545ed68de5bd7e4c58e170677c071f23e0a05327",
+          "bytes": 7100
+        },
+        {
+          "path": "references/failures.md",
+          "sha256": "078a7a38ca421d9457d167030f803f01680618391470fb31b9c8c4813b94bea8",
+          "bytes": 2385
+        },
+        {
+          "path": "references/hyperliquid-sdk.md",
+          "sha256": "2bfdf0618723a869ea68de5bde55693708b700feb6e6f8b2c6379d0a9fe314fc",
+          "bytes": 9284
+        },
+        {
+          "path": "references/outcome-sdk.md",
+          "sha256": "dc15e149713cf99ae5e0aac346a6c03a6412b691a64b81a676c7cf8067f34c8d",
+          "bytes": 7310
+        },
+        {
+          "path": "references/steps.md",
+          "sha256": "c8526309144ea7f3bb7e6af2e732f60faef5dd55a67fe36092d94811187c556f",
+          "bytes": 1640
+        },
+        {
+          "path": "scripts/account.mjs",
+          "sha256": "c6f953d639ef10dccb075b095300d42074c3f303f43d059b4df3d8ef1e9146b3",
+          "bytes": 4263
+        },
+        {
+          "path": "scripts/bet.mjs",
+          "sha256": "e1d32f3786b315793d28fb35decbefb11b0213d3e84e760bb4944c0b37b1daeb",
+          "bytes": 13132
+        },
+        {
+          "path": "scripts/cancel.mjs",
+          "sha256": "1e4dc32da4d085cddf1cd88da496e7289caa8e75bf3439ac6f05f0e1d38ec053",
+          "bytes": 3928
+        },
+        {
+          "path": "scripts/deposit.mjs",
+          "sha256": "36944be619322eced3c88b6654eed62877d456139797e5f926be651a52baad3a",
+          "bytes": 8197
+        },
+        {
+          "path": "scripts/ensure_perps.mjs",
+          "sha256": "b2a692e1b3b5d66dccf97eea2135ba1523c5539b440fce9b1c3dd380ae7668cb",
+          "bytes": 2928
+        },
+        {
+          "path": "scripts/ensure_spot.mjs",
+          "sha256": "8aeeedd8e9bce538a1bd3d113a849c0282c753f6b58ce7ed7c350c8c5e933e4b",
+          "bytes": 2957
+        },
+        {
+          "path": "scripts/lib/activity.mjs",
+          "sha256": "b43f4a594ada9007b39e9065ca6a2bfce8b2dcdbb69f661a5be79721f640020f",
+          "bytes": 7625
+        },
+        {
+          "path": "scripts/lib/closeout.mjs",
+          "sha256": "383c7bbaa343c08128c99a12839f85f9ef7b03963c7f3806e29082bebe7dc879",
+          "bytes": 10233
+        },
+        {
+          "path": "scripts/lib/common.mjs",
+          "sha256": "d8337e8afe507c9412aa1e80c9819004eac8dd0556d9e39988e92009fac70c40",
+          "bytes": 65821
+        },
+        {
+          "path": "scripts/lib/notices.mjs",
+          "sha256": "33ea4b906b505e668605ddbb58c80a3169ae5b00fb971374b20445f2fd25dcfa",
+          "bytes": 7602
+        },
+        {
+          "path": "scripts/lib/portfolio.mjs",
+          "sha256": "f9625709f3a427fa4fbe16e0fb59ac96771f26f894c440a8dedcf6dad3ac6738",
+          "bytes": 13286
+        },
+        {
+          "path": "scripts/markets.mjs",
+          "sha256": "c1b505069808e20acd8a179a2be97064f2855e74cc477c069b9f3983c7e3c068",
+          "bytes": 5056
+        },
+        {
+          "path": "scripts/place_bet.mjs",
+          "sha256": "19763ba4c45128dab59865e96d6700e06502e99f49f2daad1527f261f302fd94",
+          "bytes": 6634
+        },
+        {
+          "path": "scripts/portfolio.mjs",
+          "sha256": "b28a271835a832d088d899e6db98b6e400cbb4d507da0a2c508da7a82f1ce269",
+          "bytes": 716
+        },
+        {
+          "path": "scripts/revoke_agent.mjs",
+          "sha256": "0c5205bd9c9ccc0769cde937b6b00b69841e4fa9c989f573a50020353fa70ea6",
+          "bytes": 3197
+        },
+        {
+          "path": "scripts/setup_agent.mjs",
+          "sha256": "1508aa9d07ade71a413ca14500ddf80e7c2ef7172189d3af9095ac39244724ab",
+          "bytes": 3207
+        },
+        {
+          "path": "scripts/status.mjs",
+          "sha256": "184b541090ed731b17c64f2bd421a07b78387909dd8c0429aaa889db9552fcfb",
+          "bytes": 3320
+        },
+        {
+          "path": "scripts/venue.mjs",
+          "sha256": "f3d10ef2d9f1b8ba3304f98fcde2ff584be788d6274ad07346b08d49a232d9e2",
+          "bytes": 14867
+        },
+        {
+          "path": "scripts/withdraw.mjs",
+          "sha256": "6a1f224cbbd39e5096b392d0d110868681267138db39c809549a91ebee594f8e",
+          "bytes": 8210
+        }
+      ]
+    },
+    {
+      "name": "papertrade-xyz",
+      "version": "2.4.1",
+      "description": "Trade BTC and ETH perpetuals on Papertrade (papertrade.xyz) - fund the account, open a long or a short, close it, withdraw, stake PAPER, and farm it - with a session key Butler keeps in its vault.",
+      "descriptionI18n": {
+        "ko": "Papertrade\uc5d0\uc11c BTC\uc640 ETH \uc120\ubb3c\uc744 \uac70\ub798\ud574\uc694 (papertrade.xyz) - \ubc84\ud2c0\ub7ec\uac00 \ubcf4\uad00\ud558\ub294 \uc138\uc158 \ud0a4\ub85c \uacc4\uc88c\uc5d0 \uc785\uae08\ud558\uace0, \ub871\uc774\ub098 \uc20f \ud3ec\uc9c0\uc158\uc744 \uc5f4\uace0 \uccad\uc0b0\ud558\uace0, \ucd9c\uae08\ud558\uace0, PAPER\ub97c \uc2a4\ud14c\uc774\ud0b9\ud558\uace0 \ud30c\ubc0d\ud574\uc694.",
+        "zh": "\u5728 Papertrade \u4e0a\u4ea4\u6613 BTC \u548c ETH \u5408\u7ea6\uff08papertrade.xyz\uff09\uff1a\u4e3a\u8d26\u6237\u5145\u503c\u3001\u5f00\u591a\u6216\u5f00\u7a7a\u3001\u5e73\u4ed3\u3001\u63d0\u73b0\u3001\u8d28\u62bc\u548c\u6316\u53d6 PAPER\uff0c\u5168\u90e8\u901a\u8fc7\u7ba1\u5bb6\u4fdd\u7ba1\u7684\u4f1a\u8bdd\u5bc6\u94a5\u5b8c\u6210\u3002"
+      },
+      "keywords": [
+        "papertrade",
+        "papertrade.xyz",
+        "synthetic perps",
+        "1000x",
+        "high leverage",
+        "long btc",
+        "short btc",
+        "long eth",
+        "short eth",
+        "papertrade position",
+        "close my papertrade",
+        "papertrade balance",
+        "withdraw from papertrade",
+        "deposit to papertrade",
+        "stake paper",
+        "unstake paper",
+        "paper staking",
+        "claim paper rewards",
+        "my paper",
+        "paper balance",
+        "how much paper",
+        "farm paper",
+        "farm on papertrade",
+        "papertrade farm",
+        "stop farming"
+      ],
+      "moneyMoving": true,
+      "requires": {
+        "bins": [
+          "python3",
+          "node",
+          "bevo-read",
+          "bevo-wallet",
+          "acp"
+        ],
+        "skills": []
+      },
+      "portfolio": {
+        "script": "scripts/portfolio.py",
+        "site": "https://papertrade.xyz",
+        "name": "Papertrade",
+        "chains": [
+          "evm"
+        ],
+        "icon": "assets/icon.png"
+      },
+      "venue": {
+        "id": "papertrade",
+        "precheck": [
+          "python3",
+          "scripts/venue.py",
+          "precheck"
+        ],
+        "withdraw": [
+          "python3",
+          "scripts/venue.py",
+          "withdraw"
+        ]
+      },
+      "source": {
+        "repo": "Virtual-Protocol/butler-skills",
+        "ref": "main",
+        "commit": "3b419bc3395ad89d8fbc232c8df4f78ac909f74f"
+      },
+      "files": [
+        {
+          "path": "SKILL.md",
+          "sha256": "9fa9b819235450d98d71ba0a22ae41da5fda230e1952ceb160cc2f3d12b13255",
+          "bytes": 9693
+        },
+        {
+          "path": "references/account.md",
+          "sha256": "91d1bc71f57d84157cebbf2e50abfc7710ecfea00d4e88a569afe15eabb5ce19",
+          "bytes": 4161
+        },
+        {
+          "path": "references/api.md",
+          "sha256": "7ef30825be2f1f75b8706a28d62730bca73808a64cc2c042ad5d04d6d5919b5b",
+          "bytes": 5121
+        },
+        {
+          "path": "references/duty.md",
+          "sha256": "511af0146186e589138aaf11122a6d108ae5922a449d3413655cb1e53952d3e7",
+          "bytes": 6366
+        },
+        {
+          "path": "references/failures.md",
+          "sha256": "b49dbf2684812604ef3a51a0f11abc88cf19788b3358315dea3f9dd659827573",
+          "bytes": 1476
+        },
+        {
+          "path": "references/farm.md",
+          "sha256": "348e2618e628f8985b37ade6899112d8b24787c5d46f245f7d462430d3b0e996",
+          "bytes": 10058
+        },
+        {
+          "path": "references/helper.md",
+          "sha256": "c392f0807cfab81c5d3e5fb4258930c476fadcee8c2a792802be7a399b84a9d0",
+          "bytes": 7972
+        },
+        {
+          "path": "references/retries.md",
+          "sha256": "b9cff0044ddff19753969e2b10a0c186e39c497f9af46f3a05985858bbb3ec7e",
+          "bytes": 868
+        },
+        {
+          "path": "references/session-key.md",
+          "sha256": "217db1eb6757430b806a7d05140b7aa76613b4827042f1ecfd433a2ff24e7665",
+          "bytes": 3661
+        },
+        {
+          "path": "references/staking.md",
+          "sha256": "0d3cac12823713b51358a8524f0792caba89aa069fee6b20b1dd1db0773428aa",
+          "bytes": 4406
+        },
+        {
+          "path": "references/trade.md",
+          "sha256": "52a696d863ae7f3823ce7086d553ae3dcd21c3bc75c67bcb9ac43fbbcafd5aff",
+          "bytes": 5807
+        },
+        {
+          "path": "scripts/deposit.py",
+          "sha256": "bfac2b69678b5fdfc9dfa386e1caa98c7f83460192951818159498f15d2316f0",
+          "bytes": 2174
+        },
+        {
+          "path": "scripts/papertrade.py",
+          "sha256": "d75cd97a14b8683320c732ea3e9ad8647760d2fc9e771ffa6ffa4d25ea369c59",
+          "bytes": 132103
+        },
+        {
+          "path": "scripts/papertrade_sign.py",
+          "sha256": "efd94c33a714016a87006f53941ec12dd9fc382e14e6a9e8c1fd8b325a64844d",
+          "bytes": 7746
+        },
+        {
+          "path": "scripts/portfolio.py",
+          "sha256": "70ddd565cfe550166708376fc429a358af74eef77b8dbc1238825dd46c9eb276",
+          "bytes": 6444
+        },
+        {
+          "path": "scripts/vault.mjs",
+          "sha256": "ba0cfe913746d7cad9d4dcd6d44b3a4c3503890f4769a05051c665f549f92054",
+          "bytes": 8376
+        },
+        {
+          "path": "scripts/venue.py",
+          "sha256": "aa283674556246d127b56f70ec80c42f387ea52c60f03312b2ed71dfa6cb96f1",
+          "bytes": 26629
+        }
+      ]
+    },
+    {
+      "name": "paradex-trade",
+      "version": "0.1.1",
+      "description": "Options on Paradex (paradex.trade), only when the owner names Paradex - sell a put for income, buy a call or put, close early, deposit, check, withdraw. No venue named is not this.",
+      "descriptionI18n": {
+        "ko": "Paradex(paradex.trade)\uc5d0\uc11c \uc635\uc158\uc744 \uac70\ub798\ud574\uc694, Paradex\ub97c \uc9c1\uc811 \ub9d0\ud560 \ub54c\ub9cc \uc368\uc694 - \uc218\uc775\uc744 \uc704\ud55c \ud48b \ub9e4\ub3c4, \ucf5c\uc774\ub098 \ud48b \ub9e4\uc218, \ub9cc\uae30 \uc804 \uccad\uc0b0, \uc785\uae08, \ud655\uc778, \ucd9c\uae08. \uac70\ub798\uc18c\ub97c \ub9d0\ud558\uc9c0 \uc54a\uc73c\uba74 \uc774 \uc2a4\ud0ac\uc774 \uc544\ub2c8\uc5d0\uc694.",
+        "zh": "\u5728 Paradex\uff08paradex.trade\uff09\u4ea4\u6613\u671f\u6743\uff0c\u4ec5\u5728\u4f60\u70b9\u540d Paradex \u65f6\u4f7f\u7528\uff1a\u5356\u51fa\u770b\u8dcc\u671f\u6743\u8d5a\u53d6\u6536\u76ca\u3001\u4e70\u5165\u770b\u6da8\u6216\u770b\u8dcc\u671f\u6743\u3001\u63d0\u524d\u5e73\u4ed3\u3001\u5145\u503c\u3001\u67e5\u770b\u3001\u63d0\u73b0\u3002\u672a\u6307\u5b9a\u5e73\u53f0\u65f6\u4e0d\u7528\u5b83\u3002"
+      },
+      "keywords": [
+        "paradex",
+        "paradex.trade",
+        "paradex options",
+        "options on paradex",
+        "sell a put on paradex",
+        "buy a call on paradex",
+        "buy a put on paradex",
+        "my paradex account",
+        "my paradex positions",
+        "paradex balance",
+        "free usdc on paradex",
+        "deposit to paradex",
+        "deposit into paradex",
+        "withdraw from paradex",
+        "close my paradex option",
+        "buy back my paradex put",
+        "sell my paradex call back",
+        "paradex limit order",
+        "cancel my paradex order",
+        "paradex rfq",
+        "what does paradex list"
+      ],
+      "moneyMoving": true,
+      "requires": {
+        "bins": [
+          "python3",
+          "node",
+          "bevo-read",
+          "bevo-wallet",
+          "acp"
+        ],
+        "skills": []
+      },
+      "portfolio": {
+        "script": "scripts/portfolio.py",
+        "site": "https://www.paradex.trade",
+        "name": "Paradex",
+        "chains": [
+          "evm"
+        ],
+        "icon": "assets/icon.png"
+      },
+      "venue": {
+        "id": "paradex-trade",
+        "precheck": [
+          "python3",
+          "scripts/venue.py",
+          "precheck"
+        ],
+        "withdraw": [
+          "python3",
+          "scripts/venue.py",
+          "withdraw"
+        ]
+      },
+      "source": {
+        "repo": "Virtual-Protocol/butler-skills",
+        "ref": "main",
+        "commit": "3b419bc3395ad89d8fbc232c8df4f78ac909f74f"
+      },
+      "files": [
+        {
+          "path": "SKILL.md",
+          "sha256": "f4e1b5cac5e697ab935527ba56b16e9690924e0a2008985bebeca07038c8c008",
+          "bytes": 13120
+        },
+        {
+          "path": "references/account.md",
+          "sha256": "a00e63b8f856908be455e5fc7d1d08b26ab3bd8fa0a31c0e15372deab3a6b403",
+          "bytes": 7419
+        },
+        {
+          "path": "references/buying.md",
+          "sha256": "b773737c91f80ae4c5ece7a9ababe5bcd9a8766d3c1c4b934c1fda8a06b3dd2b",
+          "bytes": 11771
+        },
+        {
+          "path": "references/duty.md",
+          "sha256": "d76746e5ef1a98e28cf80b4736986a2ac7f4a696d4ceec8ce3025e77842abbc1",
+          "bytes": 3119
+        },
+        {
+          "path": "references/helper.md",
+          "sha256": "c7224d83597c98fb05de3d90658ea48fc4e8bf9a2aeb1866d4db17f120c6c067",
+          "bytes": 14865
+        },
+        {
+          "path": "references/resting.md",
+          "sha256": "0741df754b0d3fc7b72ca447ef5479fc1c2e2a79ef94103c632172ae0cc4a9c1",
+          "bytes": 5885
+        },
+        {
+          "path": "references/rfq.md",
+          "sha256": "94e475af205461f0a7aebc7dd6bb3dfb9db8b6e902ec5b1707a7a3f45acd16c9",
+          "bytes": 4531
+        },
+        {
+          "path": "references/selling.md",
+          "sha256": "dd2c087946cd3fc81ab8f735751015ec22a46989d32974651019d0a3dcf15a59",
+          "bytes": 12781
+        },
+        {
+          "path": "references/venue.md",
+          "sha256": "d3ca3201fc8fd0ae48ea22c30b6a56252ee0d754e12f00869be9e3dd45785ea9",
+          "bytes": 3102
+        },
+        {
+          "path": "scripts/account.py",
+          "sha256": "314039fc2900098f5da21b0deba7ac3335ddf8aa2512e1b235859babffcb7462",
+          "bytes": 21732
+        },
+        {
+          "path": "scripts/funding.py",
+          "sha256": "4062be70de41def8c72df50d840645a92d1111958039336e4985712027acbd23",
+          "bytes": 40539
+        },
+        {
+          "path": "scripts/market.py",
+          "sha256": "3e9bb2c244bf62b20368426782db3906084d6dbf467b16e3181984530a88d097",
+          "bytes": 5307
+        },
+        {
+          "path": "scripts/paradex.py",
+          "sha256": "dda19aef703a4f085218e6013beec99974018b8475e5accb1ddfa82c6485dd39",
+          "bytes": 46607
+        },
+        {
+          "path": "scripts/portfolio.py",
+          "sha256": "5d61911ec43aff44fcee581f18a8f12de936e08ffcbef2406da937c9729a9350",
+          "bytes": 24938
+        },
+        {
+          "path": "scripts/quote.py",
+          "sha256": "9e5c723e214c115b27e68fce1030729541fd6ac0b0ab1c7974034664176a4f8b",
+          "bytes": 50889
+        },
+        {
+          "path": "scripts/rail.py",
+          "sha256": "533ef5a5b6c5a96640e165f21e83cf13339a7ccd6b1fe8d136a17f459b1b1fee",
+          "bytes": 92701
+        },
+        {
+          "path": "scripts/rfq.py",
+          "sha256": "8c31888253a65012ff7626fa9d1c4e7fa181387746667e7ec94cbce3a12b6406",
+          "bytes": 19903
+        },
+        {
+          "path": "scripts/session.mjs",
+          "sha256": "a21ef59a39b9f1487541e3fea13bfac97875fedff2fa6ab7d3badc0a98f8e79a",
+          "bytes": 6228
+        },
+        {
+          "path": "scripts/stark.py",
+          "sha256": "df7b9e5f4ee35c50db8b3a424ab541dabfc987f29dfe844a0febaedfe2f2241b",
+          "bytes": 15095
+        },
+        {
+          "path": "scripts/venue.py",
+          "sha256": "4aba5d3cb3bf413a445ab7d63b6270f98de582ec261a0eb2e7f93656fc4ffc26",
+          "bytes": 15505
+        }
+      ]
+    },
+    {
+      "name": "pearl-prl",
+      "version": "0.2.0",
+      "description": "Move money in and out of Pearl - buy native PRL with USDC by way of WPRL on Ethereum and PearlBridge, or bridge PRL back to WPRL and sell it for USDC on Base.",
+      "descriptionI18n": {
+        "ko": "Pearl \uc548\ud30e\uc73c\ub85c \ub3c8\uc744 \uc62e\uaca8\uc694 - \uc774\ub354\ub9ac\uc6c0\uc758 WPRL\uacfc PearlBridge\ub97c \uac70\uccd0 USDC\ub85c \ub124\uc774\ud2f0\ube0c PRL\uc744 \ub9e4\uc218\ud558\uac70\ub098, PRL\uc744 WPRL\ub85c \ub2e4\uc2dc \ube0c\ub9bf\uc9c0\ud574 Base\uc5d0\uc11c USDC\ub85c \ub9e4\ub3c4\ud574\uc694.",
+        "zh": "\u628a\u8d44\u91d1\u8f6c\u5165\u6216\u8f6c\u51fa Pearl\uff1a\u7528 USDC \u7ecf\u7531\u4ee5\u592a\u574a\u4e0a\u7684 WPRL \u548c PearlBridge \u4e70\u5165\u539f\u751f PRL\uff0c\u6216\u628a PRL \u8de8\u94fe\u56de WPRL\uff0c\u518d\u5728 Base \u4e0a\u5356\u51fa\u6362\u56de USDC\u3002"
+      },
+      "keywords": [
+        "prl",
+        "pearl",
+        "wprl",
+        "buy prl",
+        "sell prl",
+        "bridge prl",
+        "native prl",
+        "pearl wallet",
+        "pearlbridge",
+        "wrapped pearl",
+        "get prl",
+        "cash out prl"
+      ],
+      "moneyMoving": true,
+      "requires": {
+        "bins": [
+          "acp",
+          "bevo-read",
+          "bevo-wallet",
+          "python3"
+        ],
+        "skills": []
+      },
+      "source": {
+        "repo": "Virtual-Protocol/butler-skills",
+        "ref": "main",
+        "commit": "3b419bc3395ad89d8fbc232c8df4f78ac909f74f"
+      },
+      "files": [
+        {
+          "path": "SKILL.md",
+          "sha256": "957534ef7bfd45843cec9cca00f5951ba2774ce7002a3c1719a36fa0cf3923e0",
+          "bytes": 11696
+        },
+        {
+          "path": "references/pearl.md",
+          "sha256": "cfe42fd9f334718b1cefcc8b009725bfcf206543377b3696c432bef2f06275d7",
+          "bytes": 5360
+        },
+        {
+          "path": "scripts/bridge.py",
+          "sha256": "d1a2b52236ddd8a9ebd4728e9bc639b7b40d412b99479a7bbd75cb986e4c787c",
+          "bytes": 9365
+        }
+      ]
+    },
+    {
+      "name": "rysk-finance",
+      "version": "0.1.1",
+      "description": "Cash-secured puts on Rysk (HyperEVM), only when the owner names Rysk - sell a put for income, settled in the asset itself; deposit, check, withdraw. No venue named is not this.",
+      "descriptionI18n": {
+        "ko": "Rysk(HyperEVM)\uc5d0\uc11c \ud604\uae08 \ub2f4\ubcf4 \ud48b\uc744 \ub9e4\ub3c4\ud574\uc694, Rysk\ub97c \uc9c1\uc811 \ub9d0\ud560 \ub54c\ub9cc \uc368\uc694 - \uc218\uc775\uc744 \uc704\ud55c \ud48b \ub9e4\ub3c4(\ub9cc\uae30 \uc2dc \uc790\uc0b0 \uc2e4\ubb3c\ub85c \uacb0\uc81c), \uc785\uae08, \ud655\uc778, \ucd9c\uae08. \uac70\ub798\uc18c\ub97c \ub9d0\ud558\uc9c0 \uc54a\uc73c\uba74 \uc774 \uc2a4\ud0ac\uc774 \uc544\ub2c8\uc5d0\uc694.",
+        "zh": "\u5728 Rysk\uff08HyperEVM\uff09\u5356\u51fa\u73b0\u91d1\u62c5\u4fdd\u770b\u8dcc\u671f\u6743\uff0c\u4ec5\u5728\u4f60\u70b9\u540d Rysk \u65f6\u4f7f\u7528\uff1a\u5356\u51fa\u770b\u8dcc\u671f\u6743\u8d5a\u53d6\u6536\u76ca\uff08\u5230\u671f\u4ee5\u8d44\u4ea7\u5b9e\u7269\u7ed3\u7b97\uff09\uff0c\u5145\u503c\u3001\u67e5\u770b\u3001\u63d0\u73b0\u3002\u672a\u6307\u5b9a\u5e73\u53f0\u65f6\u4e0d\u7528\u5b83\u3002"
+      },
+      "keywords": [
+        "rysk",
+        "rysk finance",
+        "rysk.finance",
+        "rysk options",
+        "options on rysk",
+        "sell a put on rysk",
+        "rysk put",
+        "cash secured put on rysk",
+        "my rysk account",
+        "my rysk positions",
+        "rysk balance",
+        "deposit to rysk",
+        "deposit into rysk",
+        "withdraw from rysk",
+        "what does rysk list",
+        "rysk settlement",
+        "did my rysk put get assigned"
+      ],
+      "moneyMoving": true,
+      "requires": {
+        "bins": [
+          "python3",
+          "bevo-read",
+          "bevo-wallet",
+          "acp"
+        ],
+        "skills": []
+      },
+      "portfolio": {
+        "script": "scripts/portfolio.py",
+        "site": "https://app.rysk.finance",
+        "name": "Rysk",
+        "chains": [
+          "evm"
+        ],
+        "icon": "assets/icon.png"
+      },
+      "venue": {
+        "id": "rysk-finance",
+        "precheck": [
+          "python3",
+          "scripts/venue.py",
+          "precheck"
+        ],
+        "withdraw": [
+          "python3",
+          "scripts/venue.py",
+          "withdraw"
+        ]
+      },
+      "source": {
+        "repo": "Virtual-Protocol/butler-skills",
+        "ref": "main",
+        "commit": "3b419bc3395ad89d8fbc232c8df4f78ac909f74f"
+      },
+      "files": [
+        {
+          "path": "SKILL.md",
+          "sha256": "28e44da2aad859677c7a9724834a1fe04420b1360a603d77cdc8112802eb5f61",
+          "bytes": 11233
+        },
+        {
+          "path": "references/account.md",
+          "sha256": "c3e104e76c6a523163a1c7370d06175295241de05beffc4b24fbcf0506019e19",
+          "bytes": 3967
+        },
+        {
+          "path": "references/duty.md",
+          "sha256": "de491d9f8c072310392bf54926cffab5a9e384ccccc3f56dc3b4cc2087e9ad87",
+          "bytes": 4795
+        },
+        {
+          "path": "references/helper.md",
+          "sha256": "a7bec6850742f25661e409ce7c70c21248ffed7638335aa07d2262ec03b3e52a",
+          "bytes": 3656
+        },
+        {
+          "path": "references/selling.md",
+          "sha256": "99deff0e239a171e47e99cf53ef9c807079e8c606d38158d6ee360990c80c3b9",
+          "bytes": 4850
+        },
+        {
+          "path": "references/venue.md",
+          "sha256": "abf29b19e856d361f5fab938891af7bc2b2268b0f87d45f987b494b7912d709d",
+          "bytes": 2086
+        },
+        {
+          "path": "scripts/account.py",
+          "sha256": "8394e855d36760d877aeb7fdd8a3f875c42704e697fe2bb3576cdbc6edee9b02",
+          "bytes": 10035
+        },
+        {
+          "path": "scripts/client.py",
+          "sha256": "9c47cade3995a841b21aef8bdab3eb71ee95e14f014345086551840a9e4d0fe1",
+          "bytes": 12658
+        },
+        {
+          "path": "scripts/portfolio.py",
+          "sha256": "1bed43f89d27b1ba9f04ab8cbf7451d25ce048ae623e416e67f8cfd057a27594",
+          "bytes": 12536
+        },
+        {
+          "path": "scripts/quote.py",
+          "sha256": "e38f51996941405193dce7d18ec396254adc746c50820df927bac7285bdfd4f2",
+          "bytes": 25989
+        },
+        {
+          "path": "scripts/rail.py",
+          "sha256": "d6f0f8c9b06daf5f9a4ec0f0a86fdfdaad11897669705c7e8078a465d123e11a",
+          "bytes": 59432
+        },
+        {
+          "path": "scripts/rysk.py",
+          "sha256": "9c4c81f6903bf5f99cd5eea953672909cd5166ee50f5e1675e48283b73eccc6e",
+          "bytes": 49610
+        },
+        {
+          "path": "scripts/venue.py",
+          "sha256": "404738c7af127cd7a39a5d03c22c6c67b91558244e3d65a08761e4fc29f3108a",
+          "bytes": 5298
+        }
+      ]
+    },
+    {
+      "name": "variational",
+      "version": "2.4.0",
+      "description": "Look up or trade on Variational Omni from Butler's wallet: balance, positions, orders (read live), deposit, open, close, limit, TP/SL, cancel, withdraw, each a card. Duties use their own wallet.",
+      "descriptionI18n": {
+        "ko": "\ubc84\ud2c0\ub7ec \uc9c0\uac11\uc73c\ub85c Variational Omni\ub97c \uc870\ud68c\ud558\uac70\ub098 \uac70\ub798\ud574\uc694: \uc794\uc561, \ud3ec\uc9c0\uc158, \uc8fc\ubb38\uc740 \uae30\uc5b5\uc774 \uc544\ub2cc \uc2e4\uc2dc\uac04\uc73c\ub85c \ud655\uc778\ud558\uace0, \uc785\uae08, \ud3ec\uc9c0\uc158 \uc5f4\uae30\uc640 \ub2eb\uae30, \uc9c0\uc815\uac00 \uc8fc\ubb38, \uc775\uc808/\uc190\uc808, \uc8fc\ubb38 \ucde8\uc18c, \ucd9c\uae08\uc740 \ud558\ub098\ud558\ub098 \uc2b9\uc778\uc744 \ubc1b\uc544 \uc9c4\ud589\ud574\uc694.",
+        "zh": "\u7528\u7ba1\u5bb6\u7684\u94b1\u5305\u67e5\u770b\u6216\u4ea4\u6613 Variational Omni\uff1a\u4f59\u989d\u3001\u6301\u4ed3\u548c\u8ba2\u5355\u90fd\u5b9e\u65f6\u8bfb\u53d6\uff0c\u4ece\u4e0d\u51ed\u8bb0\u5fc6\uff1b\u5b58\u5165\u3001\u5f00\u4ed3\u3001\u5e73\u4ed3\u3001\u9650\u4ef7\u5355\u3001\u6b62\u76c8\u6b62\u635f\u3001\u64a4\u9500\u6302\u5355\u3001\u63d0\u53d6\uff0c\u6bcf\u4e00\u6b65\u90fd\u9700\u8981\u4f60\u6279\u51c6\u3002"
+      },
+      "keywords": [
+        "variational",
+        "variational omni",
+        "omni.variational.io",
+        "trade on variational",
+        "long on variational",
+        "short on variational",
+        "variational position",
+        "close my variational",
+        "variational balance",
+        "variational account",
+        "variational orders",
+        "deposit to variational",
+        "withdraw from variational",
+        "variational limit order",
+        "variational take profit",
+        "variational stop loss",
+        "cancel variational order",
+        "variational points",
+        "variational airdrop",
+        "$VAR airdrop",
+        "variational next drop",
+        "variational duty"
+      ],
+      "moneyMoving": true,
+      "requires": {
+        "bins": [
+          "acp",
+          "bevo-read",
+          "python3"
+        ],
+        "skills": []
+      },
+      "venue": {
+        "id": "variational",
+        "precheck": [
+          "python3",
+          "scripts/venue.py",
+          "precheck"
+        ],
+        "withdraw": [
+          "python3",
+          "scripts/venue.py",
+          "withdraw"
+        ]
+      },
+      "source": {
+        "repo": "Virtual-Protocol/butler-skills",
+        "ref": "main",
+        "commit": "3b419bc3395ad89d8fbc232c8df4f78ac909f74f"
+      },
+      "files": [
+        {
+          "path": "SKILL.md",
+          "sha256": "994e06461c2bf86c566cd3805c3a178d8cb9ad151d9cae7e4a47179a0e624b7b",
+          "bytes": 13019
+        },
+        {
+          "path": "references/account.md",
+          "sha256": "706560a2e2bb64ba0b566970895050eaca6be6b9b5a6304ee313a2df2f41169a",
+          "bytes": 5902
+        },
+        {
+          "path": "references/commands.md",
+          "sha256": "0c347633695cc13fa78c9b0e8cd6f046727c4d66463edaee3d2981cf1d0e7c48",
+          "bytes": 4895
+        },
+        {
+          "path": "references/duty.md",
+          "sha256": "95f8cbede0e459c833f79b7146899fe5d5471a38f0647d64afe9cd8e3b610970",
+          "bytes": 4503
+        },
+        {
+          "path": "references/failures.md",
+          "sha256": "7965ab0313ea04ae44276482a070128a9395c8a657b51172454c403998f8f2dc",
+          "bytes": 3105
+        },
+        {
+          "path": "references/flows.md",
+          "sha256": "a1912638ef725aebfb3eb3bc12a69a008030b4986a3ff88015aab25db4a041a0",
+          "bytes": 2481
+        },
+        {
+          "path": "references/resting-orders.md",
+          "sha256": "fc5508602928e41621fd0108f1793da67f40c1ee346eae165e13caeb245f95b7",
+          "bytes": 2018
+        },
+        {
+          "path": "references/setup.md",
+          "sha256": "d8bd21d544c319e221f74ad69081a9622a4fa2b8f9f8866dc9dbe1c51e4baed0",
+          "bytes": 1583
+        },
+        {
+          "path": "scripts/deposit.py",
+          "sha256": "a0d9fcaf526d975b2d2e0d69456c5b2acc95ef08551b27576c3cfcbfc34f57bd",
+          "bytes": 8457
+        },
+        {
+          "path": "scripts/venue.py",
+          "sha256": "7946284dae25c72a87d8abd18bc6eb749696e47ce9ea082b69dcf5574c32b73f",
+          "bytes": 22233
+        }
+      ]
+    }
+  ]
+}
