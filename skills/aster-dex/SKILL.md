@@ -1,7 +1,7 @@
 ---
 name: aster-dex
 description: Leveraged perpetual futures on Aster DEX, only when the owner names Aster - browse, trade, fund, withdraw. Futures only - no Aster spot. No venue named is acp trade, not this.
-version: 0.2.0
+version: 0.2.1
 metadata: {"butler":{"moneyMoving":true,"keywords":["aster","asterdex","aster dex","aster perps","aster futures","aster perpetuals","aster markets","trade on aster","long on aster","short on aster","my aster position","close my aster","aster balance","aster account","deposit to aster","withdraw from aster","aster stop loss","aster take profit","aster limit order","cancel my aster order"],"requires":{"bins":["python3","node","bevo-read","bevo-wallet","acp"]},"venue":{"id":"aster-dex","precheck":["python3","scripts/venue.py","precheck"],"withdraw":["python3","scripts/venue.py","withdraw"]},"portfolio":{"script":"scripts/portfolio.py","site":"https://www.asterdex.com","name":"Aster","chains":["evm"],"icon":"assets/icon.png"},"templates":["aster-trade"],"copy":{"schema":1,"markets":["perps"],"entry":"scripts/aster.py","setup":["python3","scripts/aster.py","copy-setup"],"copy":["python3","scripts/aster.py","copy"],"watch":["python3","scripts/aster.py","copy-watch"],"grant":["python3","scripts/aster.py","copy-grant"],"hosts":["fapi.asterdex.com","chainapi.asterdex.com"],"minDepositUsd":10,"signalExpirySec":120}}}
 ---
 
